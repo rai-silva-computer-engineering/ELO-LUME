@@ -1,9 +1,8 @@
 # Documento de Engenharia de Requisitos — EloLume
-
-**Arquivo:** `docs/01-requisitos.md`  
+ 
 **Projeto:** EloLume — *Onde o conhecimento ilumina ideias e conecta mundos*  
 **Versão:** 1.0  
-**Data:** 13/12/2026
+**Data:** 16/10/2026
 
 ## 1. Objetivo deste Documento
 
