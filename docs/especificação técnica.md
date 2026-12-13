@@ -2,7 +2,7 @@
 
 **Projeto:** EloLume — *Onde o conhecimento ilumina ideias e conecta mundos*  
 **Versão:** 1.0  
-**Data:** 13/12/2026  
+**Data:** 13/10/2026  
 **Documento:** Especificação de Requisitos de Software (SRS) e Arquitetura (SAD)
 
 ## 1. Visão do Produto e Escopo
