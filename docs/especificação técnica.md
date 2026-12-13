@@ -1,92 +1,4 @@
-# Especificação Técnica e Modelagem de Software — EloLume
-
-**Plataforma:** EloLume — *Onde o conhecimento ilumina ideias e conecta mundos*  
-**Versão da Documentação:** 1.0 (Baseline de Refatoração)    
-**Status:** Em evolução (transição de protótipo em arquivo único para arquitetura modular)
-
-## 1. Visão Geral do Produto
-
-A **EloLume** é uma plataforma web voltada à leitura, organização de estudos, projetos educacionais, comunidade e aprendizagem gamificada, apoiada pela assistente de inteligência artificial **Lumi**.
-
-### 1.1 Contexto Atual vs. Arquitetura Alvo
-
-| Dimensão | Estado Atual (Protótipo) | Estado Alvo (Produção) |
-| :--- | :--- | :--- |
-| Organização do código | Monólito em `index.html` único (HTML + CSS + JS IIFE) | Projeto modular com Vite + ES Modules |
-| Estilização | Tailwind CSS via Play CDN (`3.4.17`) | Tailwind CSS compilado em build-time |
-| Imagens e mídia | Embutidas em Base64 no código-fonte | Arquivos WebP/AVIF em `public/assets/` e Supabase Storage |
-| Roteamento e estado | Manipulação manual de DOM em `#world-stage` | Roteador com `History API` + Store centralizada com *cleanup* |
-| Autenticação | Perfil padrão e seletor local (`#pop-accounts-list`) | Supabase Auth (JWT, sessões reais, recuperação de senha) |
-| Persistência | 9 chaves no `localStorage` (`STORAGE_KEYS`) | Supabase Postgres (com RLS) + cache local sincronizado |
-| Integração de IA (Lumi) | Formulário `#ai-chat-form` ("Peça ao Gemini") | Proxy seguro via Vercel Serverless Function (`/api/lumi`) |
-| Hospedagem e CI/CD | Deploy manual/protótipo na Vercel | GitHub + deploy automático na Vercel por branch/PR |
-
-## 2. Engenharia de Requisitos
-
-### 2.1 Atores do Sistema
-
-| Ator | Descrição |
-| :--- | :--- |
-| **Estudante / Leitor** | Consome livros e conteúdos, registra progresso, anotações e marcações de PDF, interage com a Lumi e participa da comunidade. |
-| **Autor / Criador** | Publica conteúdos, materiais ou projetos educacionais na plataforma e acompanha interações. |
-| **Administrador** | Modera conteúdos, gerencia permissões, monitora limites de uso da IA e saúde da infraestrutura. |
-| **Serviços Externos** | Supabase (Auth, Banco Postgres, Storage) e API do Google Gemini (via proxy backend). |
-
-### 2.2 Requisitos Funcionais (RF)
-
-| ID | Módulo | Descrição do Requisito | Prioridade |
-| :--- | :--- | :--- | :--- |
-| **RF-01** | Autenticação | O sistema deve permitir cadastro, login, logout e recuperação de senha com sessão validada via Supabase Auth. | Alta |
-| **RF-02** | Navegação | O sistema deve permitir navegar entre a visão geral (**Planeta**) e os **5 Mundos**, mantendo histórico (`voltar`/`avançar`) e *breadcrumb* sincronizados com a URL. | Alta |
-| **RF-03** | Biblioteca e Leitura | O sistema deve gerenciar catálogo de livros, favoritos (`savedBooks`), progresso de leitura (`progress`) e marcações de PDF (`pdfBookmarks`). | Alta |
-| **RF-04** | Anotações | O sistema deve permitir criar, editar, listar e excluir anotações (`notes`) vinculadas ao usuário e aos materiais de estudo. | Alta |
-| **RF-05** | Projetos Educacionais | O sistema deve permitir criar, visualizar e atualizar projetos educacionais (`eduProjects`). | Média |
-| **RF-06** | Comunidade e Mensagens | O sistema deve suportar publicações (`posts`), troca de mensagens pelo drawer lateral (`chats`) e central de notificações. | Média |
-| **RF-07** | Gamificação | O sistema deve acompanhar a **Jornada do Conhecimento** (XP, níveis, títulos e sequência/streak diária) com cálculo validado no servidor. | Média |
-| **RF-08** | Assistente Lumi (IA) | O sistema deve oferecer chat contextual com a assistente Lumi utilizando a API do Gemini por meio de endpoint seguro no servidor. | Alta |
-| **RF-09** | Busca Global | O sistema deve permitir pesquisar conteúdos, livros, notas e publicações a partir do campo de busca no cabeçalho. | Média |
-| **RF-10** | Sincronização em Nuvem | O sistema deve persistir dados do usuário na nuvem (Supabase) e sincronizar estado entre diferentes dispositivos. | Alta |
-
-### 2.3 Mapeamento dos 5 Mundos (Preenchimento Pendente)
-
-Como a lógica dos mundos estava na porção truncada do `index.html`, complete a tabela abaixo com o nome e o objetivo de cada mundo antes da Fase 2:
-
-| Mundo | Nome Oficial | Objetivo Principal | Entidades Envolvidas |
-| :--- | :--- | :--- | :--- |
-| Planeta | Início / Hub Central | Visão geral, atalhos e resumo da jornada | Perfil, XP, Notificações |
-| Mundo 1 | `[Nome do Mundo 1]` | `[Descrever objetivo principal]` | `[Ex.: books, progress]` |
-| Mundo 2 | `[Nome do Mundo 2]` | `[Descrever objetivo principal]` | `[Ex.: notes, pdfBookmarks]` |
-| Mundo 3 | `[Nome do Mundo 3]` | `[Descrever objetivo principal]` | `[Ex.: eduProjects]` |
-| Mundo 4 | `[Nome do Mundo 4]` | `[Descrever objetivo principal]` | `[Ex.: posts, chats]` |
-| Mundo 5 | `[Nome do Mundo 5]` | `[Descrever objetivo principal]` | `[Preencher]` |
-
-### 2.4 Requisitos Não Funcionais (RNF)
-
-| ID | Categoria | Especificação |
-| :--- | :--- | :--- |
-| **RNF-01** | Segurança (API) | Chaves privadas (como `GEMINI_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY`) nunca podem ser expostas no frontend, no repositório Git ou no `localStorage`. |
-| **RNF-02** | Segurança (Dados) | Todas as tabelas do Supabase devem possuir **Row Level Security (RLS)** ativo, restringindo leitura e escrita ao `auth.uid()` autorizado. |
-| **RNF-03** | Segurança (XSS) | Todo conteúdo textual gerado por usuários ou retornado pela IA deve ser renderizado com `textContent` ou sanitizado com **DOMPurify** antes de ir ao DOM. |
-| **RNF-04** | Desempenho | O CSS deve ser compilado em build-time (sem Play CDN) e as imagens devem ser servidas como arquivos estáticos otimizados (sem Base64 inline), visando carregamento inicial rápido em redes móveis. |
-| **RNF-05** | Manutenibilidade | O código-fonte deve ser modularizado por responsabilidade, sem arquivos monolíticos, com linting (ESLint) e formatação padronizada (Prettier). |
-| **RNF-06** | Acessibilidade | Modais, popovers e o widget da Lumi devem suportar navegação por teclado, atributos ARIA adequados e pausar animações sob `prefers-reduced-motion: reduce`. |
-| **RNF-07** | Controle de Abuso | O endpoint `/api/lumi` deve exigir token JWT válido e aplicar *rate limiting* por usuário para proteger cota e faturamento. |
-| **RNF-08** | Portabilidade e Deploy | O projeto deve compilar com `npm run build` e publicar automaticamente na Vercel a partir do repositório GitHub. |
-
-### 2.5 Regras de Negócio (RN)
-
-- **RN-01 (Isolamento de Conta):** Um usuário autenticado só pode visualizar e alterar suas próprias notas, progresso, marcações de PDF e mensagens privadas.
-- **RN-02 (Integridade da Gamificação):** Acúmulo de XP, subida de nível e contagem de sequência (🔥) devem ser registrados e validados no backend, evitando manipulação direta pelo navegador.
-- **RN-03 (Limites de Armazenamento):** Arquivos binários (PDFs, capas, anexos de projetos) devem ser armazenados no Supabase Storage; apenas metadados e referências ficam no banco relacional.
-- **RN-04 (Governança da IA):** A Lumi deve operar com *system prompt* definido no servidor e tamanho máximo de histórico por requisição para manter latência e custo previsíveis.
-- **RN-05 (Versionamento de Schema Local):** Qualquer cache local deve usar versão explícita de schema para permitir migração segura sem quebrar sessões antigas.
-
-## 3. Modelagem de Software
-
-### 3.1 Diagrama de Casos de Uso
-
-```mermaid
-flowchart LR
+Especificação de Requisitos e Modelagem de Software — EloLumeProjeto: EloLume — Onde o conhecimento ilumina ideias e conecta mundosVersão: 1.0Data: 10/09/2026 Documento: Especificação de Requisitos de Software (SRS) e Arquitetura (SAD)1. Visão do Produto e EscopoA EloLume é uma plataforma web de aprendizagem, leitura, organização de estudos, projetos educacionais e comunidade, estruturada em torno de um hub central (Planeta) conectado a 5 Mundos temáticos, com acompanhamento gamificado (Jornada do Conhecimento) e suporte contextual da assistente de inteligência artificial Lumi.1.1 Objetivos do SistemaCentralizar a experiência de leitura, anotações, marcações de PDF e projetos educacionais em um único ecossistema web.Estimular constância nos estudos por meio de mecânicas de gamificação (XP, níveis, títulos e sequência diária).Conectar estudantes e autores por meio de publicações, mensagens diretas e notificações.Oferecer assistência inteligente contextualizada via IA (Lumi) com segurança, controle de acesso e baixa latência.1.2 Stack Tecnológica DefinidaCamadaTecnologiaPapel na ArquiteturaFrontendVite + JavaScript Modular (ES Modules)Build otimizado, separação de módulos e gerenciamento de rotas/estadoEstilizaçãoTailwind CSS (compilado em build-time)Design system consistente, tema escuro e CSS enxuto em produçãoTipografiaGoogle Fonts (Inter, Lora)Hierarquia visual entre interface e leitura editorialBackend ServerlessVercel Serverless Functions (/api/*)Proxy seguro para chamadas à IA, validação de JWT e controle de taxaAutenticaçãoSupabase AuthCadastro, login, gerenciamento de sessões JWT e recuperação de senhaBanco de DadosSupabase Postgres (com RLS)Persistência relacional com isolamento por usuárioArmazenamentoSupabase StorageHospedagem de PDFs, capas de livros e anexos de projetosInteligência ArtificialGoogle Gemini APIMotor conversacional da assistente LumiVersionamento e DeployGitHub + Vercel CI/CDControle de versão, Preview Deployments e publicação contínua2. Engenharia de Requisitos2.1 Atores do SistemaAtorPerfil e ResponsabilidadesEstudante / LeitorAcessa o Planeta e os 5 Mundos, lê materiais, registra progresso, cria anotações e marcações de PDF, interage com a Lumi e participa da comunidade.Autor / CriadorPublica conteúdos, materiais de leitura e projetos educacionais na plataforma, interagindo com a comunidade.AdministradorGerencia permissões, modera publicações, acompanha métricas de uso e supervisiona limites e segurança da plataforma.Serviços ExternosSupabase (Auth, Postgres, Storage) e Google Gemini API.2.2 Requisitos Funcionais (RF)IDMóduloDescriçãoPrioridadeRF-01Autenticação e PerfilPermitir cadastro, login, logout, recuperação de senha e edição de perfil (nome, função, avatar) via sessão autenticada.AltaRF-02Navegação e MundosPermitir navegação entre o Planeta (início) e os 5 Mundos, com sincronização de URL, histórico (voltar/avançar) e breadcrumb.AltaRF-03Biblioteca e LeituraGerenciar catálogo de livros, lista de salvos, progresso percentual/página e marcações em documentos PDF.AltaRF-04AnotaçõesPermitir criação, edição, listagem, busca e exclusão de anotações pessoais vinculadas ou não a um livro.AltaRF-05Projetos EducacionaisPermitir criação, edição, acompanhamento de status e visualização de projetos educacionais.MédiaRF-06Comunidade e MensagensSuportar publicações por mundo, troca de mensagens diretas pelo drawer lateral e central de notificações.MédiaRF-07GamificaçãoCalcular e exibir a Jornada do Conhecimento (XP acumulado, nível atual, título e sequência diária) com registros auditáveis no servidor.MédiaRF-08Assistente Lumi (IA)Disponibilizar widget conversacional com prompts rápidos e respostas contextuais via API do Gemini intermediada pelo backend.AltaRF-09Busca GlobalPermitir busca unificada no cabeçalho sobre livros, anotações, projetos e publicações.MédiaRF-10Sincronização em NuvemPersistir os dados do usuário na nuvem e sincronizar o estado entre diferentes dispositivos autenticados.Alta2.3 Mapeamento dos Mundos da PlataformaIdentificadorNome OficialPropósitoMódulos PrincipaisPlanetaInício / Hub CentralPainel inicial, resumo da jornada e acesso rápido aos mundosPerfil, Gamificação, NotificaçõesMundo 1[Nome do Mundo 1][Definir propósito do Mundo 1][Definir módulos]Mundo 2[Nome do Mundo 2][Definir propósito do Mundo 2][Definir módulos]Mundo 3[Nome do Mundo 3][Definir propósito do Mundo 3][Definir módulos]Mundo 4[Nome do Mundo 4][Definir propósito do Mundo 4][Definir módulos]Mundo 5[Nome do Mundo 5][Definir propósito do Mundo 5][Definir módulos]2.4 Requisitos Não Funcionais (RNF)IDCategoriaEspecificaçãoRNF-01Segurança de CredenciaisChaves privadas (GEMINI_API_KEY, SUPABASE_SERVICE_ROLE_KEY) devem residir exclusivamente em variáveis de ambiente no servidor.RNF-02Segurança de DadosTodas as tabelas relacionais devem operar com Row Level Security (RLS) habilitado, validando auth.uid().RNF-03Proteção contra XSSConteúdos gerados por usuários e respostas da IA devem ser renderizados de forma segura (textContent ou sanitização com DOMPurify).RNF-04DesempenhoCSS compilado em build-time, divisão de código por módulo (code splitting) e ativos de imagem otimizados (WebP/AVIF) com carregamento sob demanda.RNF-05Controle de Taxa (IA)O endpoint /api/lumi deve validar token JWT e impor rate limiting por usuário.RNF-06ManutenibilidadeArquitetura modular com separação clara entre UI, núcleo de aplicação e serviços, padronizada com ESLint e Prettier.RNF-07AcessibilidadeConformidade básica com WCAG: contraste adequado, navegação por teclado em modais/popovers, atributos ARIA e respeito a prefers-reduced-motion.RNF-08Disponibilidade e DeployBuild reproduzível (npm run build) e publicação contínua via integração GitHub + Vercel.2.5 Regras de Negócio (RN)RN-01 (Privacidade de Dados Pessoais): Anotações, progresso de leitura, marcações de PDF e mensagens privadas são visíveis apenas aos participantes autorizados.RN-02 (Integridade da Gamificação): Eventos de ganho de XP, evolução de nível e atualização de sequência diária devem ser validados e gravados no backend.RN-03 (Separação de Metadados e Binários): Arquivos PDF, capas e anexos ficam no Supabase Storage; o banco Postgres armazena apenas metadados e referências.RN-04 (Governança da Lumi AI): O system prompt, os limites de tokens e o histórico máximo enviado por requisição são controlados exclusivamente no servidor (/api/lumi).RN-05 (Ciclo de Vida de Views): Cada tela/mundo deve implementar rotinas de montagem (mount) e limpeza (unmount) para encerrar event listeners e evitar vazamento de memória.3. Modelagem de Software3.1 Diagrama de Casos de Usoflowchart LR
     Estudante["Estudante / Leitor"]
     Autor["Autor / Criador"]
 
@@ -113,24 +25,19 @@ flowchart LR
     Autor --> UC2
     Autor --> UC5
     Autor --> UC8
-```
-
-### 3.2 Arquitetura de Componentes e Camadas
-
-```mermaid
-flowchart TB
-    subgraph Client["Frontend SPA (Vite + Tailwind + JS Modular)"]
-        UI["Camada de Apresentação (Sidebar, Header, 5 Mundos, Lumi UI)"]
+3.2 Arquitetura de Componentes e Camadasflowchart TB
+    subgraph Client["Frontend SPA (Vite + Tailwind + ES Modules)"]
+        UI["Camada de Apresentação (Sidebar, Header, Planeta, 5 Mundos, Widget Lumi)"]
         Core["Camada Core (Router History API, Store, Sanitização XSS)"]
         Services["Camada de Serviços (auth.js, db.js, storage.js, lumiClient.js)"]
-        Cache["Cache Local Sincronizado (IndexedDB / localStorage leve)"]
+        Cache["Cache Local (IndexedDB / localStorage leve)"]
     end
 
-    subgraph Vercel["Backend Serverless (Vercel)"]
-        LumiAPI["Endpoint /api/lumi (Valida JWT, Rate Limit, System Prompt)"]
+    subgraph Serverless["Backend Serverless (Vercel)"]
+        LumiAPI["Endpoint /api/lumi (Validação JWT, Rate Limit, System Prompt)"]
     end
 
-    subgraph External["Serviços Gerenciados"]
+    subgraph Cloud["Serviços em Nuvem"]
         SupaAuth["Supabase Auth (JWT e Sessões)"]
         SupaDB["Supabase Postgres (Tabelas + RLS)"]
         SupaStorage["Supabase Storage (PDFs e Imagens)"]
@@ -146,14 +53,7 @@ flowchart TB
     Services --> LumiAPI
     LumiAPI --> SupaAuth
     LumiAPI --> Gemini
-```
-
-### 3.3 Modelo Entidade-Relacionamento (DER — Mapeamento das Chaves Atuais)
-
-Este modelo traduz as chaves identificadas no protótipo (`books`, `progress`, `notes`, `savedBooks`, `pdfBookmarks`, `posts`, `chats`, `eduProjects`) para tabelas relacionais no Supabase Postgres:
-
-```mermaid
-erDiagram
+3.3 Modelo Entidade-Relacionamento (DER)erDiagram
     PROFILES ||--o{ READING_PROGRESS : "registra"
     PROFILES ||--o{ SAVED_BOOKS : "salva"
     PROFILES ||--o{ NOTES : "escreve"
@@ -253,90 +153,26 @@ erDiagram
         int xp_delta
         timestamp created_at
     }
-```
-
-### 3.4 Diagrama de Sequência — Fluxo Seguro da Assistente Lumi AI
-
-```mermaid
-sequenceDiagram
+3.4 Diagrama de Sequência — Autenticação e Consulta à Lumi AIsequenceDiagram
     actor Usuario as Usuário
     participant UI as Widget Lumi (Frontend)
     participant API as Vercel Function (/api/lumi)
     participant Auth as Supabase Auth
     participant Gemini as Google Gemini API
 
-    Usuario->>UI: Envia pergunta no #ai-chat-form
-    UI->>API: POST /api/lumi (Bearer JWT + mensagem + contexto)
-    API->>Auth: Valida token JWT do usuário
+    Usuario->>UI: Envia mensagem no chat da Lumi
+    UI->>API: POST /api/lumi (Bearer JWT + prompt + contexto)
+    API->>Auth: Valida token JWT da sessão
     alt Token inválido ou expirado
-        Auth-->>API: Não autorizado
+        Auth-->>API: Rejeitado
         API-->>UI: HTTP 401 Unauthorized
-        UI-->>Usuario: Solicita novo login
+        UI-->>Usuario: Solicita autenticação
     else Token válido
         Auth-->>API: user_id confirmado
-        API->>API: Verifica rate limit e monta system prompt
-        API->>Gemini: Chama modelo com GEMINI_API_KEY (server-side)
+        API->>API: Aplica rate limit e injeta system prompt
+        API->>Gemini: Envia requisição com GEMINI_API_KEY (server-side)
         Gemini-->>API: Retorna resposta gerada
-        API-->>UI: HTTP 200 (resposta sanitizável)
-        UI-->>Usuario: Renderiza resposta na Lumi com segurança
+        API-->>UI: HTTP 200 OK
+        UI-->>Usuario: Sanitiza e renderiza resposta na interface
     end
-```
-
-## 4. Estrutura Modular de Pastas (Alvo)
-
-| Caminho | Responsabilidade |
-| :--- | :--- |
-| `api/lumi.js` | Função serverless na Vercel para autenticar JWT e intermediar chamadas ao Gemini. |
-| `public/assets/` | Imagens estáticas otimizadas (mascote Lumi, capas e banners fora do JS). |
-| `src/styles/` | Entrada do Tailwind CSS compilado e estilos específicos das animações da Lumi. |
-| `src/core/` | Roteador (`router.js`), gerenciamento de estado (`store.js`) e utilitário de sanitização (`sanitize.js`). |
-| `src/services/` | Integrações externas (`supabase.js`, `auth.js`, `storage.js`, `lumiClient.js`). |
-| `src/components/` | Componentes reutilizáveis de interface (Sidebar, Header, Modais, Drawer de Mensagens, Widget Lumi). |
-| `src/worlds/` | Um módulo dedicado para o **Planeta** e para cada um dos **5 Mundos**, com funções `mount()` e `unmount()`. |
-| `docs/` | Documentação de engenharia, diagramas e decisões arquiteturais (ADRs). |
-
-## 5. Métodos e Técnicas de Engenharia de Software
-
-### 5.1 Modelo de Processo (Iterativo e Incremental)
-
-A refatoração segue entregas incrementais curtas para manter a plataforma funcional na Vercel ao final de cada fase:
-
-| Fase | Objetivo Principal | Critério de Conclusão |
-| :--- | :--- | :--- |
-| **Fase 0 — Documentação** | Consolidar requisitos, modelagem e arquitetura no GitHub. | `docs/` versionada e os 5 Mundos mapeados. |
-| **Fase 1 — Base Modular** | Migrar para Vite + Tailwind compilado + assets em `public/assets/`. | Build local e deploy na Vercel funcionando sem Base64 inline. |
-| **Fase 2 — Core e Mundos** | Separar os 5 Mundos + Planeta com roteador e store com *cleanup*. | Navegação via URL funcional e sem vazamento de listeners. |
-| **Fase 3 — Backend e Segurança** | Implementar `/api/lumi`, Supabase Auth real e tabelas com RLS. | Nenhuma chave sensível no frontend; dados persistindo na nuvem. |
-| **Fase 4 — Qualidade** | Sanitização XSS, acessibilidade, ESLint/Prettier e testes básicos. | Checklist de segurança e acessibilidade aprovado. |
-
-### 5.2 Estratégia de Versionamento (GitHub Flow)
-
-- **`main`**: branch sempre estável e conectada ao deploy de produção da Vercel.
-- **Branches de trabalho**: criar uma branch curta por tarefa (`docs/especificacao-inicial`, `refactor/setup-vite`, `feat/auth-supabase`, `fix/xss-posts`).
-- **Conventional Commits**: padronizar mensagens para facilitar histórico e revisão:
-  - `docs:` criação ou atualização de documentação
-  - `feat:` nova funcionalidade
-  - `fix:` correção de bug
-  - `refactor:` reestruturação de código sem alterar comportamento
-  - `chore:` configuração de build, dependências ou ferramentas
-- **Pull Requests**: revisar cada entrega antes de mesclar na `main`, aproveitando os *Preview Deployments* automáticos da Vercel para testar antes de publicar.
-
-### 5.3 Definition of Done (DoD)
-
-Uma tarefa só é considerada concluída quando:
-1. O código compila sem erros (`npm run build`) e passa no linter.
-2. Não existem chaves privadas, segredos ou dados sensíveis expostos no commit.
-3. Entradas de usuário e respostas de IA são sanitizadas antes da renderização.
-4. O *Preview Deployment* da Vercel foi testado em desktop e mobile.
-5. A documentação em `docs/` foi atualizada caso a arquitetura ou o banco de dados tenha mudado.
-
-### 5.4 Matriz de Riscos Técnicos
-
-| Risco | Impacto | Mitigação |
-| :--- | :--- | :--- |
-| Exposição da chave da API do Gemini no frontend | Alto | Mover todas as chamadas para `api/lumi.js` usando variáveis de ambiente na Vercel. |
-| Acesso indevido a dados de outros usuários no Supabase | Alto | Ativar RLS em 100% das tabelas e testar políticas com dois usuários distintos. |
-| Injeção de código (XSS) em posts, notas ou chat | Alto | Eliminar `innerHTML` não sanitizado e adotar `textContent` / DOMPurify. |
-| Quebra da plataforma durante a migração do arquivo único | Médio | Trabalhar em branches separadas com Preview Deployments na Vercel antes do merge na `main`. |
-| Estouro de cota ou perda de dados no `localStorage` | Médio | Migrar fonte de verdade para Supabase Postgres/Storage e limitar uso local a cache leve. |
-
+4. Estrutura de Diretórios do ProjetoCaminhoResponsabilidadeapi/lumi.jsFunção serverless na Vercel para validar JWT e intermediar requisições ao Gemini.docs/Documentação técnica, modelagem de software e registros de decisões arquiteturais (ADRs).public/assets/Imagens estáticas otimizadas (mascote Lumi, ícones e banners).src/styles/Folhas de estilo Tailwind CSS e animações da interface.src/core/Roteador (router.js), gerenciamento de estado (store.js) e sanitização (sanitize.js).src/services/Clientes de integração (supabase.js, auth.js, storage.js, lumiClient.js).src/components/Componentes de interface reutilizáveis (Sidebar, Header, Modais, Chat Drawer, Widget Lumi).src/worlds/Módulos independentes para o Planeta e os 5 Mundos com ciclo mount()/unmount().index.htmlPonto de entrada HTML mínimo da aplicação Vite.5. Métodos e Técnicas de Engenharia de Software5.1 Modelo de Processo (Iterativo e Incremental)O desenvolvimento é organizado em ciclos incrementais curtos, garantindo entregas testáveis e publicáveis a cada etapa:IteraçãoEscopo PrincipalCritério de AceiteIteração 1 — FundaçãoSetup Vite, Tailwind compilado, estrutura de pastas e documentação em docs/.Build limpo e deploy automatizado na Vercel.Iteração 2 — Núcleo e NavegaçãoRoteador (History API), Store centralizada, layout base e módulos dos 5 Mundos + Planeta.Navegação funcional via URL com mount()/unmount() sem vazamento de eventos.Iteração 3 — Dados e SegurançaSupabase Auth, schema Postgres com RLS, Storage e endpoint seguro /api/lumi.Sessões reais, isolamento de dados por usuário e zero chaves expostas no frontend.Iteração 4 — Qualidade e PolimentoSanitização XSS, acessibilidade, ESLint/Prettier e testes dos fluxos críticos.Checklist de qualidade e segurança aprovado em desktop e mobile.5.2 Controle de Versão (GitHub Flow)main: branch principal sempre estável e conectada ao ambiente de produção na Vercel.Branches por demanda: docs/<assunto>, feat/<funcionalidade>, fix/<correcao>, refactor/<modulo>.Conventional Commits:docs: criação ou atualização de documentaçãofeat: nova funcionalidadefix: correção de defeitorefactor: melhoria interna de código sem alterar comportamento externochore: configuração de build, dependências e ferramentasPull Requests: revisão obrigatória e validação no Preview Deployment da Vercel antes do merge na main.5.3 Definition of Done (DoD)Uma entrega só é concluída quando:O projeto compila sem erros (npm run build) e atende às regras do linter.Nenhuma credencial, token ou chave privada está presente no código-fonte ou histórico Git.Todas as entradas de usuário e respostas de IA passam por sanitização antes de ir ao DOM.As políticas de RLS no Supabase foram verificadas para novas tabelas ou alterações de schema.A documentação em docs/ foi atualizada para refletir mudanças arquiteturais ou de requisitos.5.4 Matriz de Riscos e MitigaçãoRiscoImpactoEstratégia de MitigaçãoExposição de chaves de API no clienteAltoConcentrar chamadas ao Gemini em api/lumi.js usando variáveis de ambiente na Vercel.Vazamento de dados entre usuáriosAltoAtivar RLS em 100% das tabelas no Supabase e validar políticas em ambiente de testes.Execução de scripts maliciosos (XSS)AltoUtilizar textContent ou sanitização com DOMPurify em todo conteúdo dinâmico.Degradação de desempenho em dispositivos móveisMédioCompilar Tailwind em build-time, servir imagens otimizadas e respeitar prefers-reduced-motion.Acoplamento excessivo entre telasMédioIsolar cada mundo em módulo próprio dentro de src/worlds/ comunicando-se via store.js.
