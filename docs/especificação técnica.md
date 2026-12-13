@@ -1,8 +1,7 @@
 # Especificação Técnica e Modelagem de Software — EloLume
 
 **Plataforma:** EloLume — *Onde o conhecimento ilumina ideias e conecta mundos*  
-**Versão da Documentação:** 1.0 (Baseline de Refatoração)  
-**Data:** 13/12/2026  
+**Versão da Documentação:** 1.0 (Baseline de Refatoração)    
 **Status:** Em evolução (transição de protótipo em arquivo único para arquitetura modular)
 
 ## 1. Visão Geral do Produto
