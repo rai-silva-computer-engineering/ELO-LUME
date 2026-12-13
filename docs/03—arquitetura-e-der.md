@@ -1,12 +1,11 @@
 # Documento de Arquitetura de Software e Modelo de Dados — EloLume
 
-**Arquivo:** `docs/02-arquitetura-e-der.md`
 
 **Projeto:** EloLume — *Onde o conhecimento ilumina ideias e conecta mundos*
 
 **Versão:** 1.0
 
-**Data:** 13/12/2026
+**Data:** 22/10/2026
 
 ## 1. Visão Arquitetural
 
