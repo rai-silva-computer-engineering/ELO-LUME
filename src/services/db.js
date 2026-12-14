@@ -1,94 +1,113 @@
-import { supabase, isSupabaseConfigured } from './supabase.js';
+import { supabase } from './supabase.js';
 
 function ensureClient() {
-  if (!isSupabaseConfigured || !supabase) {
+  if (!supabase) {
     throw new Error('Supabase não configurado neste ambiente.');
   }
   return supabase;
 }
 
-const BOOK_FIELDS =
-  'id, author_id, title, subtitle, author, author_study_status, author_qualification, author_course, author_institution, author_registry, category, synopsis, status, requires_endorsement, required_endorsements, endorsements_count, is_featured, terms_accepted_at, terms_version, published_at, updated_at, created_at';
+async function attachAuthorProfiles(rows, authorField = 'author_id') {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const client = ensureClient();
+  const ids = [...new Set(rows.map((r) => r?.[authorField]).filter(Boolean))];
+  if (ids.length === 0) return rows;
 
-// --- Perfil ---
-export async function fetchMyProfile(userId) {
-  if (!isSupabaseConfigured || !userId) return null;
-  const { data, error } = await supabase
+  const { data: profiles } = await client
     .from('profiles')
-    .select('id, full_name, role, avatar_url, level, xp_total, streak_days')
+    .select('id, full_name, avatar_url, role')
+    .in('id', ids);
+
+  const map = new Map((profiles || []).map((p) => [p.id, p]));
+  return rows.map((row) => ({
+    ...row,
+    author: map.get(row[authorField]) || null,
+  }));
+}
+
+/* ===========================
+   PERFIS & NOTIFICAÇÕES
+   =========================== */
+
+export async function getProfile(userId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('profiles')
+    .select('*')
     .eq('id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateProfile(userId, patch) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('profiles')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', userId)
+    .select()
     .single();
   if (error) throw error;
   return data;
 }
 
-export async function updateMyProfile(userId, { full_name, avatar_url }) {
-  const client = ensureClient();
-  const payload = {};
-  if (typeof full_name === 'string' && full_name.trim()) payload.full_name = full_name.trim();
-  if (typeof avatar_url === 'string') payload.avatar_url = avatar_url.trim() || null;
-
-  const { data, error } = await client
-    .from('profiles')
-    .update(payload)
-    .eq('id', userId)
-    .select('id, full_name, role, avatar_url, level, xp_total, streak_days')
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-// --- Notificações ---
-export async function fetchUnreadNotificationsCount(userId) {
-  if (!isSupabaseConfigured || !userId) return 0;
-  const { count, error } = await supabase
-    .from('notifications')
-    .select('*', { count: 'exact', head: true })
-    .eq('user_id', userId)
-    .eq('is_read', false);
-  if (error) return 0;
-  return count ?? 0;
-}
-
-export async function listNotifications(userId) {
+export async function listNotifications(userId, limit = 20) {
   const client = ensureClient();
   const { data, error } = await client
     .from('notifications')
-    .select('id, type, title, body, is_read, created_at')
+    .select('*')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
-    .limit(30);
+    .limit(limit);
   if (error) throw error;
   return data || [];
 }
 
-// --- Mundo Social (posts) ---
-export async function listPosts(worldSlug = 'todos') {
+export async function markNotificationRead(notificationId) {
+  const client = ensureClient();
+  const { error } = await client
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId);
+  if (error) throw error;
+}
+
+/* ===========================
+   MUNDO SOCIAL (POSTS)
+   =========================== */
+
+export async function listPosts({ world = null, limit = 30 } = {}) {
   const client = ensureClient();
   let query = client
     .from('posts')
-    .select('id, author_id, world_slug, body, created_at, profiles(full_name, level, role)')
+    .select('*')
     .order('created_at', { ascending: false })
-    .limit(50);
+    .limit(limit);
 
-  if (worldSlug && worldSlug !== 'todos') {
-    query = query.eq('world_slug', worldSlug);
+  if (world && world !== 'todos') {
+    query = query.eq('world', world);
   }
 
   const { data, error } = await query;
   if (error) throw error;
-  return data || [];
+  return attachAuthorProfiles(data || [], 'author_id');
 }
 
-export async function createPost({ authorId, worldSlug, body }) {
+export async function createPost({ authorId, world = 'social', content }) {
   const client = ensureClient();
   const { data, error } = await client
     .from('posts')
-    .insert({ author_id: authorId, world_slug: worldSlug, body: body.trim() })
-    .select('id, author_id, world_slug, body, created_at, profiles(full_name, level, role)')
+    .insert({
+      author_id: authorId,
+      world,
+      content: content.trim(),
+    })
+    .select()
     .single();
   if (error) throw error;
-  return data;
+  const [enriched] = await attachAuthorProfiles([data], 'author_id');
+  return enriched;
 }
 
 export async function deletePost(postId) {
@@ -97,94 +116,119 @@ export async function deletePost(postId) {
   if (error) throw error;
 }
 
-// --- Mundo Editorial: Biblioteca Viva & Estúdio do Autor ---
-export async function listPublishedBooks() {
+/* ===========================
+   MUNDO EDITORIAL (LIVROS)
+   =========================== */
+
+export async function listPublishedBooks({ category = null, search = '' } = {}) {
+  const client = ensureClient();
+  let query = client
+    .from('books')
+    .select('*')
+    .eq('status', 'published')
+    .order('is_featured', { ascending: false })
+    .order('published_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false });
+
+  if (category && category !== 'Todas') {
+    query = query.eq('category', category);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  let rows = data || [];
+  const term = search.trim().toLowerCase();
+  if (term) {
+    rows = rows.filter(
+      (b) =>
+        (b.title || '').toLowerCase().includes(term) ||
+        (b.subtitle || '').toLowerCase().includes(term) ||
+        (b.synopsis || '').toLowerCase().includes(term) ||
+        (b.category || '').toLowerCase().includes(term)
+    );
+  }
+
+  return attachAuthorProfiles(rows, 'author_id');
+}
+
+export async function listMyBooks(authorId) {
   const client = ensureClient();
   const { data, error } = await client
     .from('books')
-    .select(BOOK_FIELDS)
-    .eq('status', 'published')
-    .order('is_featured', { ascending: false })
-    .order('endorsements_count', { ascending: false })
-    .order('published_at', { ascending: false });
+    .select('*')
+    .eq('author_id', authorId)
+    .order('updated_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false });
   if (error) throw error;
   return data || [];
 }
 
-export async function listMyBooks(userId) {
+export async function getBook(bookId) {
   const client = ensureClient();
   const { data, error } = await client
     .from('books')
-    .select(BOOK_FIELDS)
-    .eq('author_id', userId)
-    .order('updated_at', { ascending: false });
+    .select('*')
+    .eq('id', bookId)
+    .single();
   if (error) throw error;
-  return data || [];
+  const [enriched] = await attachAuthorProfiles([data], 'author_id');
+  return enriched;
 }
 
 export async function createBook({
   authorId,
   title,
   subtitle = '',
-  authorName,
-  authorStudyStatus = null,
-  authorQualification = '',
-  authorCourse = '',
-  authorInstitution = '',
-  authorRegistry = '',
-  category = 'Geral / Ensaio Livre',
   synopsis = '',
+  category = 'Geral / Ensaio Livre',
+  authorStudyStatus = null,
+  authorQualification = null,
+  authorCourse = null,
+  authorInstitution = null,
+  authorRegistry = null,
   requiresEndorsement = false,
   requiredEndorsements = 0,
+  coverTheme = 'cosmos',
 }) {
   const client = ensureClient();
+  const now = new Date().toISOString();
+
   const { data, error } = await client
     .from('books')
     .insert({
       author_id: authorId,
       title: title.trim(),
       subtitle: subtitle.trim() || null,
-      author: authorName.trim(),
+      synopsis: synopsis.trim() || null,
+      category,
       author_study_status: authorStudyStatus || null,
-      author_qualification: authorQualification.trim() || null,
-      author_course: authorCourse.trim() || null,
-      author_institution: authorInstitution.trim() || null,
-      author_registry: authorRegistry.trim() || null,
-      category: category.trim(),
-      synopsis: synopsis.trim(),
+      author_qualification: authorQualification || null,
+      author_course: authorCourse ? authorCourse.trim() : null,
+      author_institution: authorInstitution ? authorInstitution.trim() : null,
+      author_registry: authorRegistry ? authorRegistry.trim() : null,
       requires_endorsement: Boolean(requiresEndorsement),
-      required_endorsements: requiresEndorsement ? Math.max(1, Number(requiredEndorsements || 5)) : 0,
+      required_endorsements: requiresEndorsement ? requiredEndorsements || 5 : 0,
+      endorsements_count: 0,
+      is_featured: false,
       status: 'draft',
+      cover_theme: coverTheme || 'cosmos',
+      updated_at: now,
     })
-    .select(BOOK_FIELDS)
+    .select()
     .single();
+
   if (error) throw error;
   return data;
 }
 
-export async function publishBookWithTerms(bookId, termsVersion = 'v1.0') {
+export async function updateBook(bookId, patch) {
   const client = ensureClient();
   const { data, error } = await client
     .from('books')
-    .update({
-      status: 'published',
-      terms_accepted_at: new Date().toISOString(),
-      terms_version: termsVersion,
-    })
+    .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', bookId)
-    .select(BOOK_FIELDS)
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-export async function updateBookStatus(bookId, status) {
-  const client = ensureClient();
-  const { data, error } = await client
-    .from('books')
-    .update({ status })
-    .eq('id', bookId)
-    .select(BOOK_FIELDS)
+    .select()
     .single();
   if (error) throw error;
   return data;
@@ -196,26 +240,108 @@ export async function deleteBook(bookId) {
   if (error) throw error;
 }
 
-export async function listBookChapters(bookId) {
+export async function publishBookWithTerms(bookId, { termsVersion = 'v1.0' } = {}) {
+  const client = ensureClient();
+  const now = new Date().toISOString();
+  const { data, error } = await client
+    .from('books')
+    .update({
+      status: 'published',
+      terms_accepted_at: now,
+      terms_version: termsVersion,
+      published_at: now,
+      updated_at: now,
+    })
+    .eq('id', bookId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function uploadBookCover(userId, bookId, file) {
+  const client = ensureClient();
+  if (!file) throw new Error('Nenhum arquivo selecionado.');
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Envie uma imagem válida (JPG, PNG ou WebP).');
+  }
+  if (file.size > 3 * 1024 * 1024) {
+    throw new Error('A imagem da capa deve ter no máximo 3 MB.');
+  }
+
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${userId}/${bookId}-${Date.now()}.${ext || 'jpg'}`;
+
+  const { error: uploadError } = await client.storage
+    .from('book-covers')
+    .upload(path, file, { upsert: true, contentType: file.type });
+
+  if (uploadError) throw uploadError;
+
+  const { data: urlData } = client.storage.from('book-covers').getPublicUrl(path);
+  const publicUrl = urlData?.publicUrl;
+
+  if (!publicUrl) throw new Error('Não foi possível gerar o link público da capa.');
+
+  await updateBook(bookId, { cover_url: publicUrl });
+  return publicUrl;
+}
+
+export async function removeBookCover(bookId) {
+  return updateBook(bookId, { cover_url: null });
+}
+
+/* ===========================
+   SEÇÕES / CAPÍTULOS E PÁGINAS
+   =========================== */
+
+export async function listChapters(bookId) {
   const client = ensureClient();
   const { data, error } = await client
     .from('book_chapters')
-    .select('id, book_id, chapter_number, title, updated_at')
+    .select('*')
     .eq('book_id', bookId)
     .order('chapter_number', { ascending: true });
   if (error) throw error;
   return data || [];
 }
 
-export async function createChapter({ bookId, chapterNumber, title }) {
+export async function createChapter({
+  bookId,
+  title,
+  chapterNumber,
+  sectionType = 'chapter',
+}) {
   const client = ensureClient();
   const { data, error } = await client
     .from('book_chapters')
-    .insert({ book_id: bookId, chapter_number: chapterNumber, title: title.trim() })
-    .select('id, book_id, chapter_number, title, updated_at')
+    .insert({
+      book_id: bookId,
+      title: title.trim(),
+      chapter_number: chapterNumber,
+      section_type: sectionType,
+      is_finished: false,
+    })
+    .select()
     .single();
   if (error) throw error;
   return data;
+}
+
+export async function updateChapter(chapterId, patch) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('book_chapters')
+    .update(patch)
+    .eq('id', chapterId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function setChapterFinished(chapterId, isFinished) {
+  return updateChapter(chapterId, { is_finished: Boolean(isFinished) });
 }
 
 export async function deleteChapter(chapterId) {
@@ -224,40 +350,76 @@ export async function deleteChapter(chapterId) {
   if (error) throw error;
 }
 
-export async function listChapterPages(chapterId) {
+export async function listPages(chapterId) {
   const client = ensureClient();
   const { data, error } = await client
     .from('chapter_pages')
-    .select('id, chapter_id, page_number, title, content, updated_at')
+    .select('*')
     .eq('chapter_id', chapterId)
     .order('page_number', { ascending: true });
   if (error) throw error;
   return data || [];
 }
 
-export async function createPage({ chapterId, pageNumber, title = '', content = '' }) {
+export async function listBookStructure(bookId) {
+  const client = ensureClient();
+  const chapters = await listChapters(bookId);
+  const chapterIds = chapters.map((c) => c.id);
+
+  let pages = [];
+  if (chapterIds.length > 0) {
+    const { data, error } = await client
+      .from('chapter_pages')
+      .select('*')
+      .in('chapter_id', chapterIds)
+      .order('page_number', { ascending: true });
+    if (error) throw error;
+    pages = data || [];
+  }
+
+  const references = await listBookReferences(bookId);
+
+  const pagesByChapter = new Map();
+  for (const p of pages) {
+    if (!pagesByChapter.has(p.chapter_id)) pagesByChapter.set(p.chapter_id, []);
+    pagesByChapter.get(p.chapter_id).push(p);
+  }
+
+  return {
+    chapters: chapters.map((c) => ({
+      ...c,
+      pages: pagesByChapter.get(c.id) || [],
+    })),
+    pages,
+    references,
+  };
+}
+
+export async function createPage({ chapterId, pageNumber, content = '' }) {
   const client = ensureClient();
   const { data, error } = await client
     .from('chapter_pages')
     .insert({
       chapter_id: chapterId,
       page_number: pageNumber,
-      title: title.trim() || `Página ${pageNumber}`,
       content,
     })
-    .select('id, chapter_id, page_number, title, content, updated_at')
+    .select()
     .single();
   if (error) throw error;
   return data;
 }
 
-export async function savePage({ pageId, title, content }) {
+export async function updatePage(pageId, { content }) {
   const client = ensureClient();
   const { data, error } = await client
     .from('chapter_pages')
-    .update({ title: title.trim(), content, updated_at: new Date().toISOString() })
+    .update({
+      content,
+      updated_at: new Date().toISOString(),
+    })
     .eq('id', pageId)
-    .select('id, chapter_id, page_number, title, content, updated_at')
+    .select()
     .single();
   if (error) throw error;
   return data;
@@ -269,43 +431,110 @@ export async function deletePage(pageId) {
   if (error) throw error;
 }
 
-// --- Favoritos & Anotações ---
-export async function listSavedBookIds(userId) {
+/* ===========================
+   REFERÊNCIAS / BIBLIOGRAFIA
+   =========================== */
+
+export async function listBookReferences(bookId) {
   const client = ensureClient();
-  const { data, error } = await client.from('saved_books').select('book_id').eq('user_id', userId);
+  const { data, error } = await client
+    .from('book_references')
+    .select('*')
+    .eq('book_id', bookId)
+    .order('position', { ascending: true })
+    .order('created_at', { ascending: true });
   if (error) throw error;
-  return (data || []).map((row) => row.book_id);
+  return data || [];
 }
 
-export async function toggleSavedBook(userId, bookId, currentlySaved) {
+export async function createBookReference({
+  bookId,
+  title,
+  url = null,
+  notes = null,
+  position = 1,
+}) {
   const client = ensureClient();
-  if (currentlySaved) {
-    const { error } = await client.from('saved_books').delete().eq('user_id', userId).eq('book_id', bookId);
-    if (error) throw error;
-    return false;
+  let cleanUrl = url ? url.trim() : null;
+  if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+    cleanUrl = `https://${cleanUrl}`;
   }
-  const { error } = await client.from('saved_books').insert({ user_id: userId, book_id: bookId });
+
+  const { data, error } = await client
+    .from('book_references')
+    .insert({
+      book_id: bookId,
+      title: title.trim(),
+      url: cleanUrl,
+      notes: notes ? notes.trim() : null,
+      position,
+    })
+    .select()
+    .single();
   if (error) throw error;
-  return true;
+  return data;
 }
 
-export async function listMyNotes(userId) {
+export async function deleteBookReference(referenceId) {
+  const client = ensureClient();
+  const { error } = await client.from('book_references').delete().eq('id', referenceId);
+  if (error) throw error;
+}
+
+/* ===========================
+   BIBLIOTECA PESSOAL, NOTAS & PROJETOS
+   =========================== */
+
+export async function listSavedBooks(userId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('saved_books')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function toggleSavedBook(userId, bookId) {
+  const client = ensureClient();
+  const { data: existing } = await client
+    .from('saved_books')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('book_id', bookId)
+    .maybeSingle();
+
+  if (existing) {
+    const { error } = await client.from('saved_books').delete().eq('id', existing.id);
+    if (error) throw error;
+    return { saved: false };
+  }
+
+  const { error } = await client
+    .from('saved_books')
+    .insert({ user_id: userId, book_id: bookId });
+  if (error) throw error;
+  return { saved: true };
+}
+
+export async function listNotes(userId) {
   const client = ensureClient();
   const { data, error } = await client
     .from('notes')
-    .select('id, book_id, title, content, updated_at')
+    .select('*')
     .eq('user_id', userId)
     .order('updated_at', { ascending: false });
   if (error) throw error;
   return data || [];
 }
 
-export async function createNote({ userId, bookId = null, title, content }) {
+export async function createNote({ userId, title, content, world = 'editorial' }) {
   const client = ensureClient();
   const { data, error } = await client
     .from('notes')
-    .insert({ user_id: userId, book_id: bookId, title: title.trim(), content: content.trim() })
-    .select('id, book_id, title, content, updated_at')
+    .insert({ user_id: userId, title, content, world })
+    .select()
     .single();
   if (error) throw error;
   return data;
@@ -317,42 +546,73 @@ export async function deleteNote(noteId) {
   if (error) throw error;
 }
 
-// --- Mundos Tecnologia & Educação (edu_projects) ---
-export async function listProjects() {
+export async function listEduProjects({ world = null } = {}) {
   const client = ensureClient();
-  const { data, error } = await client
+  let query = client
     .from('edu_projects')
-    .select('id, user_id, title, description, status, updated_at, profiles(full_name)')
-    .order('updated_at', { ascending: false });
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (world) query = query.eq('world', world);
+  const { data, error } = await query;
   if (error) throw error;
-  return data || [];
+  return attachAuthorProfiles(data || [], 'author_id');
 }
 
-export async function createProject({ userId, title, description, status = 'em_andamento' }) {
+export async function createEduProject(payload) {
   const client = ensureClient();
   const { data, error } = await client
     .from('edu_projects')
-    .insert({ user_id: userId, title: title.trim(), description: (description || '').trim(), status })
-    .select('id, user_id, title, description, status, updated_at, profiles(full_name)')
+    .insert(payload)
+    .select()
     .single();
   if (error) throw error;
   return data;
 }
 
-export async function updateProjectStatus(projectId, status) {
-  const client = ensureClient();
-  const { data, error } = await client
-    .from('edu_projects')
-    .update({ status, updated_at: new Date().toISOString() })
-    .eq('id', projectId)
-    .select('id, status, updated_at')
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-export async function deleteProject(projectId) {
+export async function deleteEduProject(projectId) {
   const client = ensureClient();
   const { error } = await client.from('edu_projects').delete().eq('id', projectId);
   if (error) throw error;
 }
+
+export const db = {
+  getProfile,
+  updateProfile,
+  listNotifications,
+  markNotificationRead,
+  listPosts,
+  createPost,
+  deletePost,
+  listPublishedBooks,
+  listMyBooks,
+  getBook,
+  createBook,
+  updateBook,
+  deleteBook,
+  publishBookWithTerms,
+  uploadBookCover,
+  removeBookCover,
+  listChapters,
+  createChapter,
+  updateChapter,
+  setChapterFinished,
+  deleteChapter,
+  listPages,
+  listBookStructure,
+  createPage,
+  updatePage,
+  deletePage,
+  listBookReferences,
+  createBookReference,
+  deleteBookReference,
+  listSavedBooks,
+  toggleSavedBook,
+  listNotes,
+  createNote,
+  deleteNote,
+  listEduProjects,
+  createEduProject,
+  deleteEduProject,
+};
+
+export default db;
