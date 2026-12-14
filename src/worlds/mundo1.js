@@ -14,16 +14,10 @@ const CATEGORY_RULES = [
   { name: 'Educação', requiresEndorsement: true, endorsements: 5 },
 ];
 
-const QUALIFICATIONS = [
-  'Formação em andamento (Cursando)',
-  'Formado (Graduação)',
-  'Especialista / Pós-graduação',
-  'Mestre',
-  'Doutor (PhD)',
-  'Professor Universitário',
-  'Pesquisador',
-  'Experiência Prática na Área',
-];
+const STUDY_LEVELS = {
+  cursando: ['Graduação', 'Pós-graduação / Especialização', 'Mestrado', 'Doutorado'],
+  formado: ['Graduado', 'Especialista (Pós-graduado)', 'Mestre', 'Doutor (PhD)', 'Professor Universitário'],
+};
 
 const STATUS_BADGE = {
   draft: { label: 'Rascunho (Privado)', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/40' },
@@ -34,6 +28,30 @@ const STATUS_BADGE = {
 
 function getCategoryRule(categoryName) {
   return CATEGORY_RULES.find((c) => c.name === categoryName) || CATEGORY_RULES[0];
+}
+
+function formatAuthorBadge(book) {
+  const parts = [];
+  if (book.author_study_status === 'cursando') {
+    parts.push(`Cursando ${book.author_qualification || ''}`.trim());
+  } else if (book.author_study_status === 'formado') {
+    parts.push(book.author_qualification || 'Formado');
+  } else if (book.author_qualification) {
+    parts.push(book.author_qualification);
+  }
+  if (book.author_course) parts.push(book.author_course);
+  if (book.author_institution) parts.push(book.author_institution);
+  return parts.join(' • ');
+}
+
+function renderEditorialSeal(book) {
+  if (book.is_featured) {
+    return `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 border border-amber-300/60 text-amber-200">★ Selo Editorial EloLume • Em Destaque</span>`;
+  }
+  if (book.requires_endorsement) {
+    return `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-800/90 border border-slate-600 text-slate-300">Publicação Independente • Não Revisada por Pares (${Number(book.endorsements_count || 0)}/${book.required_endorsements})</span>`;
+  }
+  return `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-800/80 border border-slate-700 text-slate-300">Publicação Independente</span>`;
 }
 
 export function mount(container, { store, services }) {
@@ -52,6 +70,7 @@ export function mount(container, { store, services }) {
   let pagesByChapter = {};
   let expandedChapterId = null;
   let selectedPage = null;
+  let showPublishModal = false;
 
   let readingBook = null;
   let readerChapters = [];
@@ -92,6 +111,7 @@ export function mount(container, { store, services }) {
     selectedPage = null;
     expandedChapterId = null;
     pagesByChapter = {};
+    showPublishModal = false;
     render();
 
     try {
@@ -143,6 +163,36 @@ export function mount(container, { store, services }) {
     render();
   }
 
+  function syncStudyStatusUI() {
+    const statusSelect = container.querySelector('#book-study-status');
+    const detailBox = container.querySelector('#study-detail-box');
+    const levelLabel = container.querySelector('#book-qual-label');
+    const levelSelect = container.querySelector('#book-qual-input');
+    const courseInput = container.querySelector('#book-course-input');
+    const registryBox = container.querySelector('#book-registry-box');
+    if (!statusSelect || !detailBox || !levelSelect || !registryBox) return;
+
+    const status = statusSelect.value;
+    if (!status) {
+      detailBox.classList.add('hidden');
+      return;
+    }
+
+    detailBox.classList.remove('hidden');
+    const options = STUDY_LEVELS[status] || [];
+    levelSelect.innerHTML = options.map((opt) => `<option value="${escapeText(opt)}">${escapeText(opt)}</option>`).join('');
+
+    if (status === 'cursando') {
+      levelLabel.textContent = 'Nível em andamento';
+      courseInput.placeholder = 'Curso / Área de estudo (ex.: Engenharia de Computação)';
+      registryBox.classList.add('hidden');
+    } else {
+      levelLabel.textContent = 'Titulação concluída';
+      courseInput.placeholder = 'Curso / Especialização (ex.: Engenharia Civil, Teologia)';
+      registryBox.classList.remove('hidden');
+    }
+  }
+
   function syncCategoryFormUI() {
     const select = container.querySelector('#book-cat-input');
     const qualBox = container.querySelector('#author-qualification-box');
@@ -153,16 +203,53 @@ export function mount(container, { store, services }) {
     if (rule.requiresEndorsement) {
       qualBox.classList.remove('hidden');
       ruleHint.className = 'p-2.5 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-[11px] text-indigo-200 leading-relaxed';
-      ruleHint.textContent = `Você pode publicar sua obra normalmente. Para ela ganhar Destaque e alcance ampliado na plataforma, conquiste ${rule.endorsements} endossos de especialistas da área — conhecimento não se compra, se conquista.`;
+      ruleHint.textContent = `Área técnica/acadêmica: informe sua formação. A obra entra inicialmente como Publicação Independente (Não Revisada por Pares) e recebe o Selo Editorial EloLume + Destaque ao atingir ${rule.endorsements} endossos de especialistas verificados.`;
+      syncStudyStatusUI();
     } else {
       qualBox.classList.add('hidden');
       ruleHint.className = 'p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] text-emerald-200 leading-relaxed';
-      ruleHint.textContent = 'Obra livre: não exige declaração de formação nem endosso. Publique quando terminar.';
+      ruleHint.textContent = 'Obra livre: não exige declaração de formação nem endosso. Ao publicar, você assina apenas o Termo Editorial.';
     }
+  }
+
+  function renderPublishTermsModal() {
+    if (!showPublishModal || !selectedBook) return '';
+    return `
+      <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <form id="publish-terms-form" class="w-full max-w-lg rounded-2xl border border-cyan-400/35 bg-slate-900 p-6 space-y-4 shadow-2xl">
+          <div>
+            <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-bold">Normas Editoriais EloLume</span>
+            <h3 class="text-lg font-bold text-white mt-0.5">Termo de Responsabilidade para Publicação</h3>
+            <p class="text-xs text-slate-400 mt-1">Obra: <strong class="text-slate-200">${escapeText(selectedBook.title)}</strong></p>
+          </div>
+
+          <div class="space-y-3 text-xs text-slate-200">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input id="term-original" type="checkbox" required class="mt-0.5 rounded border-slate-600" />
+              <span>Declaro que esta obra é de minha autoria original, não contém plágio e respeita direitos autorais de terceiros.</span>
+            </label>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input id="term-sources" type="checkbox" required class="mt-0.5 rounded border-slate-600" />
+              <span>Declaro que citei fontes e referências adequadas para afirmações técnicas, científicas ou acadêmicas apresentadas na obra.</span>
+            </label>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input id="term-responsibility" type="checkbox" required class="mt-0.5 rounded border-slate-600" />
+              <span>Assumo total responsabilidade pelo conteúdo publicado e estou ciente de que a obra será exibida com o selo <strong>Publicação Independente${selectedBook.requires_endorsement ? ' (Não Revisada por Pares)' : ''}</strong> até eventual conquista do Selo Editorial EloLume.</span>
+            </label>
+          </div>
+
+          <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+            <button type="button" id="cancel-publish-modal-btn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Cancelar</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">Assinar Termo e Publicar</button>
+          </div>
+        </form>
+      </div>
+    `;
   }
 
   function renderStudioEditor() {
     const badge = STATUS_BADGE[selectedBook.status] || STATUS_BADGE.draft;
+    const qualSummary = formatAuthorBadge(selectedBook);
 
     const folderTree = chapters.length
       ? chapters
@@ -214,7 +301,7 @@ export function mount(container, { store, services }) {
     const publishActionBtn =
       selectedBook.status === 'published'
         ? `<button type="button" data-set-status="draft" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold transition">Voltar para Rascunho</button>`
-        : `<button type="button" data-set-status="published" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">Publicar Livro</button>`;
+        : `<button type="button" id="open-publish-modal-btn" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">Publicar Livro</button>`;
 
     const words = selectedPage?.content ? selectedPage.content.trim().split(/\s+/).filter(Boolean).length : 0;
 
@@ -227,15 +314,12 @@ export function mount(container, { store, services }) {
               <h2 class="text-base font-bold text-white">${escapeText(selectedBook.title)}</h2>
               ${selectedBook.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(selectedBook.subtitle)}</p>` : ''}
               <p class="text-[11px] text-slate-400 mt-0.5">
-                ${escapeText(selectedBook.category)}
-                ${selectedBook.author_qualification ? `• ${escapeText(selectedBook.author_qualification)}` : ''}
-                ${selectedBook.requires_endorsement ? `• Endossos: ${Number(selectedBook.endorsements_count || 0)}/${selectedBook.required_endorsements}` : ''}
+                ${escapeText(selectedBook.category)}${qualSummary ? ` • ${escapeText(qualSummary)}` : ''}
               </p>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            ${selectedBook.is_featured ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-400/20 border border-amber-300/50 text-amber-200">★ Em Destaque</span>` : ''}
-            <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${badge.cls}">${badge.label}</span>
+            ${selectedBook.status === 'published' ? renderEditorialSeal(selectedBook) : `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${badge.cls}">${badge.label}</span>`}
             ${publishActionBtn}
           </div>
         </div>
@@ -281,12 +365,14 @@ export function mount(container, { store, services }) {
           </div>
         </div>
       </div>
+      ${renderPublishTermsModal()}
     `;
   }
 
   function renderReader() {
     const currentChapter = readerChapters[readerChapterIdx];
     const currentPage = readerPages[readerPageIdx];
+    const qualSummary = formatAuthorBadge(readingBook);
     const surfaceCls = highContrast ? 'bg-black text-amber-100 border-amber-400' : 'bg-slate-950/90 text-slate-100 border-slate-800';
 
     return `
@@ -294,16 +380,14 @@ export function mount(container, { store, services }) {
         <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border border-slate-800 bg-slate-900/80">
           <div class="flex items-center gap-3">
             <button type="button" id="reader-back-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">← Biblioteca Viva</button>
-            <div>
+            <div class="space-y-0.5">
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-base font-bold text-white">${escapeText(readingBook.title)}</h2>
-                ${readingBook.is_featured ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 border border-amber-300/50 text-amber-200">★ Obra Endossada</span>` : ''}
+                ${renderEditorialSeal(readingBook)}
               </div>
               ${readingBook.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(readingBook.subtitle)}</p>` : ''}
               <p class="text-[11px] text-slate-400">
-                Por ${escapeText(readingBook.author)}
-                ${readingBook.author_qualification ? ` • ${escapeText(readingBook.author_qualification)}` : ''}
-                ${readingBook.author_institution ? ` (${escapeText(readingBook.author_institution)})` : ''}
+                Por ${escapeText(readingBook.author)}${qualSummary ? ` • ${escapeText(qualSummary)}` : ''}
               </p>
             </div>
           </div>
@@ -406,14 +490,27 @@ export function mount(container, { store, services }) {
 
           <p id="endorsement-rule-hint" class="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] text-emerald-200"></p>
 
-          <div id="author-qualification-box" class="hidden space-y-2 pt-1">
+          <div id="author-qualification-box" class="hidden space-y-2.5 pt-1 border-t border-slate-800">
             <div class="space-y-1">
-              <label for="book-qual-input" class="text-[11px] text-slate-400">Instrução / Formação nesta área</label>
-              <select id="book-qual-input" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400">
-                ${QUALIFICATIONS.map((q) => `<option value="${escapeText(q)}">${escapeText(q)}</option>`).join('')}
+              <label for="book-study-status" class="text-[11px] text-slate-300 font-semibold">Formação na área</label>
+              <select id="book-study-status" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400">
+                <option value="">Selecione sua situação...</option>
+                <option value="cursando">Em andamento (Cursando)</option>
+                <option value="formado">Formado (Concluído)</option>
               </select>
             </div>
-            <input id="book-inst-input" type="text" placeholder="Curso, Instituição ou Registro (ex.: Eng. Computação)" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
+
+            <div id="study-detail-box" class="hidden space-y-2">
+              <div class="space-y-1">
+                <label id="book-qual-label" for="book-qual-input" class="text-[11px] text-slate-400">Nível</label>
+                <select id="book-qual-input" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"></select>
+              </div>
+              <input id="book-course-input" type="text" placeholder="Curso / Especialização" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
+              <input id="book-inst-input" type="text" placeholder="Instituição de ensino" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
+              <div id="book-registry-box" class="hidden">
+                <input id="book-registry-input" type="text" placeholder="Registro profissional ou acadêmico (opcional: CREA, CRM, OAB, Lattes)" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
+              </div>
+            </div>
           </div>
 
           <textarea id="book-synopsis-input" rows="3" placeholder="Sinopse ou objetivo da obra..." class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400"></textarea>
@@ -433,19 +530,18 @@ export function mount(container, { store, services }) {
               : myBooks
                   .map((b) => {
                     const badge = STATUS_BADGE[b.status] || STATUS_BADGE.draft;
+                    const qualSummary = formatAuthorBadge(b);
                     return `
                       <article class="p-4 rounded-2xl border border-slate-800 bg-slate-900/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div class="space-y-1">
                           <div class="flex flex-wrap items-center gap-2">
                             <h3 class="text-sm font-bold text-white">${escapeText(b.title)}</h3>
                             <span class="px-2 py-0.5 rounded-full text-[11px] border ${badge.cls}">${badge.label}</span>
-                            ${b.is_featured ? `<span class="px-2 py-0.5 rounded-full text-[11px] bg-amber-400/20 border border-amber-300/50 text-amber-200 font-semibold">★ Em Destaque</span>` : ''}
+                            ${b.status === 'published' ? renderEditorialSeal(b) : ''}
                           </div>
                           ${b.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(b.subtitle)}</p>` : ''}
                           <p class="text-xs text-slate-400">
-                            ${escapeText(b.category)}
-                            ${b.author_qualification ? `• ${escapeText(b.author_qualification)}` : ''}
-                            ${b.requires_endorsement ? `• Endossos: ${Number(b.endorsements_count || 0)}/${b.required_endorsements}` : '• Obra livre'}
+                            ${escapeText(b.category)}${qualSummary ? ` • ${escapeText(qualSummary)}` : ''}
                           </p>
                           ${b.synopsis ? `<p class="text-xs text-slate-300">${escapeText(b.synopsis)}</p>` : ''}
                         </div>
@@ -470,31 +566,24 @@ export function mount(container, { store, services }) {
             filteredPublished.length === 0
               ? `<div class="col-span-full p-6 rounded-2xl border border-slate-800 bg-slate-900/50 text-sm text-slate-400">Nenhum livro publicado ainda. Publique uma obra no Estúdio do Autor para vê-la aqui!</div>`
               : filteredPublished
-                  .map(
-                    (b) => `
-                <article class="p-4 rounded-2xl border ${b.is_featured ? 'border-amber-400/50 bg-amber-500/5' : 'border-slate-800 bg-slate-900/75'} flex flex-col justify-between gap-3">
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-semibold">${escapeText(b.category)}</span>
-                      ${
-                        b.is_featured
-                          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 border border-amber-300/50 text-amber-200">★ Endossado</span>`
-                          : b.requires_endorsement
-                          ? `<span class="text-[10px] text-slate-400">${Number(b.endorsements_count || 0)}/${b.required_endorsements} endossos</span>`
-                          : ''
-                      }
-                    </div>
-                    <h3 class="text-base font-bold text-white">${escapeText(b.title)}</h3>
-                    ${b.subtitle ? `<p class="text-xs text-cyan-200/90">${escapeText(b.subtitle)}</p>` : ''}
-                    <p class="text-xs text-slate-400">Por ${escapeText(b.author)}${b.author_qualification ? ` • ${escapeText(b.author_qualification)}` : ''}</p>
-                    ${b.synopsis ? `<p class="text-xs text-slate-300 line-clamp-3">${escapeText(b.synopsis)}</p>` : ''}
-                  </div>
-                  <button type="button" data-open-reader="${b.id}" class="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-bold transition">
-                    Ler Obra →
-                  </button>
-                </article>
-              `
-                  )
+                  .map((b) => {
+                    const qualSummary = formatAuthorBadge(b);
+                    return `
+                      <article class="p-4 rounded-2xl border ${b.is_featured ? 'border-amber-400/50 bg-amber-500/5' : 'border-slate-800 bg-slate-900/75'} flex flex-col justify-between gap-3">
+                        <div class="space-y-1.5">
+                          <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-semibold">${escapeText(b.category)}</span>
+                          <div>${renderEditorialSeal(b)}</div>
+                          <h3 class="text-base font-bold text-white pt-0.5">${escapeText(b.title)}</h3>
+                          ${b.subtitle ? `<p class="text-xs text-cyan-200/90">${escapeText(b.subtitle)}</p>` : ''}
+                          <p class="text-xs text-slate-400">Por ${escapeText(b.author)}${qualSummary ? ` • ${escapeText(qualSummary)}` : ''}</p>
+                          ${b.synopsis ? `<p class="text-xs text-slate-300 line-clamp-3">${escapeText(b.synopsis)}</p>` : ''}
+                        </div>
+                        <button type="button" data-open-reader="${b.id}" class="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-bold transition">
+                          Ler Obra →
+                        </button>
+                      </article>
+                    `;
+                  })
                   .join('')
           }
         </div>
@@ -507,7 +596,7 @@ export function mount(container, { store, services }) {
           <div>
             <span class="text-xs uppercase tracking-wider text-cyan-400 font-semibold">Mundo Editorial</span>
             <h1 class="text-2xl font-bold text-white mt-0.5">Biblioteca Viva & Estúdio do Autor</h1>
-            <p class="text-sm text-slate-400">Escreva por pastas de capítulos na nuvem e conquiste destaque por endosso de especialistas.</p>
+            <p class="text-sm text-slate-400">Escreva por pastas de capítulos na nuvem com selos transparentes e curadoria por endosso.</p>
           </div>
           <div class="flex gap-2">
             <button type="button" data-tab="studio" class="px-4 py-2 rounded-xl text-xs font-bold border transition ${
@@ -530,6 +619,7 @@ export function mount(container, { store, services }) {
     'change',
     (event) => {
       if (event.target.id === 'book-cat-input') syncCategoryFormUI();
+      if (event.target.id === 'book-study-status') syncStudyStatusUI();
     },
     { signal }
   );
@@ -558,7 +648,20 @@ export function mount(container, { store, services }) {
       if (event.target.id === 'studio-back-btn') {
         selectedBook = null;
         selectedPage = null;
+        showPublishModal = false;
         await loadInitial();
+        return;
+      }
+
+      if (event.target.id === 'open-publish-modal-btn') {
+        showPublishModal = true;
+        render();
+        return;
+      }
+
+      if (event.target.id === 'cancel-publish-modal-btn') {
+        showPublishModal = false;
+        render();
         return;
       }
 
@@ -669,15 +772,10 @@ export function mount(container, { store, services }) {
 
       const statusBtn = event.target.closest('[data-set-status]');
       if (statusBtn && selectedBook) {
-        const targetStatus = statusBtn.dataset.setStatus;
         try {
-          const updated = await services.db.updateBookStatus(selectedBook.id, targetStatus);
-          selectedBook = { ...selectedBook, ...updated };
-          const msg =
-            targetStatus === 'published'
-              ? 'Livro publicado na Biblioteca Viva!'
-              : 'Livro voltou para Rascunho privado.';
-          showToast(msg, 'success');
+          const updated = await services.db.updateBookStatus(selectedBook.id, statusBtn.dataset.setStatus);
+          selectedBook = updated;
+          showToast('Livro voltou para Rascunho privado.', 'info');
           render();
         } catch (err) {
           showToast(err.message, 'error');
@@ -739,12 +837,31 @@ export function mount(container, { store, services }) {
         const category = container.querySelector('#book-cat-input').value;
         const synopsis = container.querySelector('#book-synopsis-input').value;
         const rule = getCategoryRule(category);
-        const authorQualification = rule.requiresEndorsement
-          ? container.querySelector('#book-qual-input').value
-          : '';
-        const authorInstitution = rule.requiresEndorsement
-          ? container.querySelector('#book-inst-input').value
-          : '';
+
+        let authorStudyStatus = null;
+        let authorQualification = '';
+        let authorCourse = '';
+        let authorInstitution = '';
+        let authorRegistry = '';
+
+        if (rule.requiresEndorsement) {
+          authorStudyStatus = container.querySelector('#book-study-status').value;
+          if (!authorStudyStatus) {
+            showToast('Selecione se você está cursando ou já é formado nesta área.', 'error');
+            return;
+          }
+          authorQualification = container.querySelector('#book-qual-input').value;
+          authorCourse = container.querySelector('#book-course-input').value.trim();
+          authorInstitution = container.querySelector('#book-inst-input').value.trim();
+          if (!authorCourse || !authorInstitution) {
+            showToast('Informe o curso e a instituição de ensino.', 'error');
+            return;
+          }
+          if (authorStudyStatus === 'formado') {
+            authorRegistry = container.querySelector('#book-registry-input').value.trim();
+          }
+        }
+
         if (!title) return;
 
         try {
@@ -753,8 +870,11 @@ export function mount(container, { store, services }) {
             title,
             subtitle,
             authorName: profile?.full_name || user.email,
+            authorStudyStatus,
             authorQualification,
+            authorCourse,
             authorInstitution,
+            authorRegistry,
             category,
             synopsis,
             requiresEndorsement: rule.requiresEndorsement,
@@ -763,6 +883,19 @@ export function mount(container, { store, services }) {
           myBooks = [created, ...myBooks];
           showToast('Livro criado na nuvem!', 'success');
           await openStudioBook(created);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+        return;
+      }
+
+      if (event.target.id === 'publish-terms-form' && selectedBook) {
+        try {
+          const updated = await services.db.publishBookWithTerms(selectedBook.id, 'v1.0');
+          selectedBook = updated;
+          showPublishModal = false;
+          showToast('Termo assinado e livro publicado na Biblioteca Viva!', 'success');
+          render();
         } catch (err) {
           showToast(err.message, 'error');
         }
@@ -816,6 +949,7 @@ export function mount(container, { store, services }) {
       lastUserId = uid;
       selectedBook = null;
       readingBook = null;
+      showPublishModal = false;
       loadInitial();
     }
   });
