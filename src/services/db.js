@@ -1,5 +1,13 @@
 import { supabase, isSupabaseConfigured } from './supabase.js';
 
+function ensureClient() {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase não configurado neste ambiente.');
+  }
+  return supabase;
+}
+
+// --- Perfil ---
 export async function fetchMyProfile(userId) {
   if (!isSupabaseConfigured || !userId) return null;
   const { data, error } = await supabase
@@ -11,6 +19,23 @@ export async function fetchMyProfile(userId) {
   return data;
 }
 
+export async function updateMyProfile(userId, { full_name, avatar_url }) {
+  const client = ensureClient();
+  const payload = {};
+  if (typeof full_name === 'string' && full_name.trim()) payload.full_name = full_name.trim();
+  if (typeof avatar_url === 'string') payload.avatar_url = avatar_url.trim() || null;
+
+  const { data, error } = await client
+    .from('profiles')
+    .update(payload)
+    .eq('id', userId)
+    .select('id, full_name, role, avatar_url, level, xp_total, streak_days')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+// --- Notificações ---
 export async function fetchUnreadNotificationsCount(userId) {
   if (!isSupabaseConfigured || !userId) return 0;
   const { count, error } = await supabase
@@ -20,4 +45,172 @@ export async function fetchUnreadNotificationsCount(userId) {
     .eq('is_read', false);
   if (error) return 0;
   return count ?? 0;
+}
+
+export async function listNotifications(userId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('notifications')
+    .select('id, type, title, body, is_read, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(30);
+  if (error) throw error;
+  return data || [];
+}
+
+// --- Mundo Social (posts) ---
+export async function listPosts(worldSlug = 'todos') {
+  const client = ensureClient();
+  let query = client
+    .from('posts')
+    .select('id, author_id, world_slug, body, created_at, profiles(full_name, level, role)')
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (worldSlug && worldSlug !== 'todos') {
+    query = query.eq('world_slug', worldSlug);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createPost({ authorId, worldSlug, body }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('posts')
+    .insert({
+      author_id: authorId,
+      world_slug: worldSlug,
+      body: body.trim(),
+    })
+    .select('id, author_id, world_slug, body, created_at, profiles(full_name, level, role)')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePost(postId) {
+  const client = ensureClient();
+  const { error } = await client.from('posts').delete().eq('id', postId);
+  if (error) throw error;
+}
+
+// --- Mundo Editorial (books, saved_books, reading_progress, notes) ---
+export async function listBooks() {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('books')
+    .select('id, title, author, cover_url, file_storage_path, created_at')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function listSavedBookIds(userId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('saved_books')
+    .select('book_id')
+    .eq('user_id', userId);
+  if (error) throw error;
+  return (data || []).map((row) => row.book_id);
+}
+
+export async function toggleSavedBook(userId, bookId, currentlySaved) {
+  const client = ensureClient();
+  if (currentlySaved) {
+    const { error } = await client
+      .from('saved_books')
+      .delete()
+      .eq('user_id', userId)
+      .eq('book_id', bookId);
+    if (error) throw error;
+    return false;
+  }
+  const { error } = await client
+    .from('saved_books')
+    .insert({ user_id: userId, book_id: bookId });
+  if (error) throw error;
+  return true;
+}
+
+export async function listMyNotes(userId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('notes')
+    .select('id, book_id, title, content, updated_at')
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createNote({ userId, bookId = null, title, content }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('notes')
+    .insert({
+      user_id: userId,
+      book_id: bookId,
+      title: title.trim(),
+      content: content.trim(),
+    })
+    .select('id, book_id, title, content, updated_at')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteNote(noteId) {
+  const client = ensureClient();
+  const { error } = await client.from('notes').delete().eq('id', noteId);
+  if (error) throw error;
+}
+
+// --- Mundos Tecnologia & Educação (edu_projects) ---
+export async function listProjects() {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('edu_projects')
+    .select('id, user_id, title, description, status, updated_at, profiles(full_name)')
+    .order('updated_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createProject({ userId, title, description, status = 'em_andamento' }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('edu_projects')
+    .insert({
+      user_id: userId,
+      title: title.trim(),
+      description: (description || '').trim(),
+      status,
+    })
+    .select('id, user_id, title, description, status, updated_at, profiles(full_name)')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateProjectStatus(projectId, status) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('edu_projects')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('id', projectId)
+    .select('id, status, updated_at')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteProject(projectId) {
+  const client = ensureClient();
+  const { error } = await client.from('edu_projects').delete().eq('id', projectId);
+  if (error) throw error;
 }
