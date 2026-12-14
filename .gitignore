@@ -1,0 +1,14 @@
+# Dependências e build
+node_modules/
+dist/
+.vercel/
+
+# Variáveis de ambiente locais (NUNCA versionar)
+.env
+.env.local
+.env.*.local
+
+# Sistema e editor
+.DS_Store
+Thumbs.db
+*.log
