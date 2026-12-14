@@ -1,3 +1,4 @@
+
 import './styles/main.css';
 import './styles/lumi-animations.css';
 
@@ -6,6 +7,7 @@ import { startRouter } from './core/router.js';
 import { initSidebar } from './components/sidebar.js';
 import { initHeader } from './components/header.js';
 import { initLumiWidget } from './components/lumiWidget.js';
+import { initAuthModal } from './components/authModal.js';
 import * as auth from './services/auth.js';
 import * as db from './services/db.js';
 
@@ -45,6 +47,7 @@ async function syncUserSession(session) {
   }
 }
 
+initAuthModal();
 initSidebar(document.getElementById('app-sidebar'), store);
 initHeader(document.getElementById('app-header'), store);
 initLumiWidget(document.getElementById('lumi-widget-root'), store);
