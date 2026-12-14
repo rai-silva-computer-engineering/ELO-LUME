@@ -1,0 +1,18 @@
+@keyframes lumi-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 20px 4px rgba(34, 211, 238, 0.25);
+  }
+}
+
+.lumi-glow {
+  animation: lumi-pulse 3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lumi-glow {
+    animation: none;
+  }
+}
