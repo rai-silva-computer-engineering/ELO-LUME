@@ -8,7 +8,7 @@ function ensureClient() {
 }
 
 const BOOK_FIELDS =
-  'id, author_id, title, subtitle, author, author_qualification, author_institution, category, synopsis, status, requires_endorsement, required_endorsements, endorsements_count, is_featured, published_at, updated_at, created_at';
+  'id, author_id, title, subtitle, author, author_study_status, author_qualification, author_course, author_institution, author_registry, category, synopsis, status, requires_endorsement, required_endorsements, endorsements_count, is_featured, terms_accepted_at, terms_version, published_at, updated_at, created_at';
 
 // --- Perfil ---
 export async function fetchMyProfile(userId) {
@@ -127,8 +127,11 @@ export async function createBook({
   title,
   subtitle = '',
   authorName,
+  authorStudyStatus = null,
   authorQualification = '',
+  authorCourse = '',
   authorInstitution = '',
+  authorRegistry = '',
   category = 'Geral / Ensaio Livre',
   synopsis = '',
   requiresEndorsement = false,
@@ -142,8 +145,11 @@ export async function createBook({
       title: title.trim(),
       subtitle: subtitle.trim() || null,
       author: authorName.trim(),
+      author_study_status: authorStudyStatus || null,
       author_qualification: authorQualification.trim() || null,
+      author_course: authorCourse.trim() || null,
       author_institution: authorInstitution.trim() || null,
+      author_registry: authorRegistry.trim() || null,
       category: category.trim(),
       synopsis: synopsis.trim(),
       requires_endorsement: Boolean(requiresEndorsement),
@@ -156,13 +162,29 @@ export async function createBook({
   return data;
 }
 
+export async function publishBookWithTerms(bookId, termsVersion = 'v1.0') {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('books')
+    .update({
+      status: 'published',
+      terms_accepted_at: new Date().toISOString(),
+      terms_version: termsVersion,
+    })
+    .eq('id', bookId)
+    .select(BOOK_FIELDS)
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 export async function updateBookStatus(bookId, status) {
   const client = ensureClient();
   const { data, error } = await client
     .from('books')
     .update({ status })
     .eq('id', bookId)
-    .select('id, status, is_featured, endorsements_count, published_at, updated_at')
+    .select(BOOK_FIELDS)
     .single();
   if (error) throw error;
   return data;
