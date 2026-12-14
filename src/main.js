@@ -10,19 +10,19 @@ import * as auth from './services/auth.js';
 import * as db from './services/db.js';
 
 import { mount as mountUniverso } from './worlds/universo.js';
-import { mount as mountMundo1 } from './worlds/mundo1.js';
-import { mount as mountMundo2 } from './worlds/mundo2.js';
-import { mount as mountMundo3 } from './worlds/mundo3.js';
-import { mount as mountMundo4 } from './worlds/mundo4.js';
-import { mount as mountMundo5 } from './worlds/mundo5.js';
+import { mount as mountEditorial } from './worlds/mundo1.js';
+import { mount as mountTecnologia } from './worlds/mundo2.js';
+import { mount as mountEducacao } from './worlds/mundo3.js';
+import { mount as mountSocial } from './worlds/mundo4.js';
+import { mount as mountVideos } from './worlds/mundo5.js';
 
 const routes = {
   '/': { path: '/', breadcrumb: 'Universo › Início', mount: mountUniverso },
-  '/mundo-1': { path: '/mundo-1', breadcrumb: 'Universo › Mundo 1', mount: mountMundo1 },
-  '/mundo-2': { path: '/mundo-2', breadcrumb: 'Universo › Mundo 2', mount: mountMundo2 },
-  '/mundo-3': { path: '/mundo-3', breadcrumb: 'Universo › Mundo 3', mount: mountMundo3 },
-  '/mundo-4': { path: '/mundo-4', breadcrumb: 'Universo › Mundo 4', mount: mountMundo4 },
-  '/mundo-5': { path: '/mundo-5', breadcrumb: 'Universo › Mundo 5', mount: mountMundo5 },
+  '/editorial': { path: '/editorial', breadcrumb: 'Universo › Editorial', mount: mountEditorial },
+  '/tecnologia': { path: '/tecnologia', breadcrumb: 'Universo › Tecnologia', mount: mountTecnologia },
+  '/educacao': { path: '/educacao', breadcrumb: 'Universo › Educação', mount: mountEducacao },
+  '/social': { path: '/social', breadcrumb: 'Universo › Social', mount: mountSocial },
+  '/videos': { path: '/videos', breadcrumb: 'Universo › Vídeos', mount: mountVideos },
 };
 
 async function syncUserSession(session) {
