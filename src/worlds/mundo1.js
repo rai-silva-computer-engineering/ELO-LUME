@@ -1,964 +1,1914 @@
-import { escapeText } from '../core/sanitize.js';
-import { showToast } from '../components/toast.js';
+import * as dbModule from '../services/db.js';
 
-const CATEGORY_RULES = [
-  { name: 'Literatura / Ficção', requiresEndorsement: false, endorsements: 0 },
-  { name: 'Biografia / Relato Pessoal', requiresEndorsement: false, endorsements: 0 },
-  { name: 'Geral / Ensaio Livre', requiresEndorsement: false, endorsements: 0 },
-  { name: 'Engenharia', requiresEndorsement: true, endorsements: 5 },
-  { name: 'Ciência', requiresEndorsement: true, endorsements: 5 },
-  { name: 'Teologia', requiresEndorsement: true, endorsements: 5 },
-  { name: 'Medicina', requiresEndorsement: true, endorsements: 5 },
-  { name: 'Direito', requiresEndorsement: true, endorsements: 5 },
-  { name: 'Tecnologia', requiresEndorsement: true, endorsements: 5 },
-  { name: 'Educação', requiresEndorsement: true, endorsements: 5 },
+const FREE_CATEGORIES = [
+  'Literatura / Ficção',
+  'Biografia / Relato Pessoal',
+  'Geral / Ensaio Livre',
 ];
 
-const STUDY_LEVELS = {
-  cursando: ['Graduação', 'Pós-graduação / Especialização', 'Mestrado', 'Doutorado'],
-  formado: ['Graduado', 'Especialista (Pós-graduado)', 'Mestre', 'Doutor (PhD)', 'Professor Universitário'],
+const TECHNICAL_CATEGORIES = [
+  'Engenharia',
+  'Ciência',
+  'Teologia',
+  'Medicina',
+  'Direito',
+  'Tecnologia',
+  'Educação',
+];
+
+const ALL_CATEGORIES = [...TECHNICAL_CATEGORIES, ...FREE_CATEGORIES];
+
+const COVER_THEMES = {
+  cosmos: {
+    label: 'Cosmos',
+    bg: 'linear-gradient(145deg, #0f172a 0%, #1e1b4b 50%, #0ea5e9 100%)',
+    accent: '#38bdf8',
+  },
+  esmeralda: {
+    label: 'Esmeralda',
+    bg: 'linear-gradient(145deg, #052e16 0%, #065f46 55%, #10b981 100%)',
+    accent: '#34d399',
+  },
+  ouro: {
+    label: 'Ouro',
+    bg: 'linear-gradient(145deg, #1c1917 0%, #78350f 55%, #d97706 100%)',
+    accent: '#fbbf24',
+  },
+  rubi: {
+    label: 'Rubi',
+    bg: 'linear-gradient(145deg, #1f1024 0%, #7f1d1d 55%, #e11d48 100%)',
+    accent: '#fb7185',
+  },
+  noite: {
+    label: 'Noite',
+    bg: 'linear-gradient(145deg, #020617 0%, #1e293b 60%, #475569 100%)',
+    accent: '#94a3b8',
+  },
 };
 
-const STATUS_BADGE = {
-  draft: { label: 'Rascunho (Privado)', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/40' },
-  in_review: { label: 'Em Avaliação', cls: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/40' },
-  published: { label: 'Publicado', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40' },
-  archived: { label: 'Arquivado', cls: 'bg-slate-700/60 text-slate-300 border-slate-600' },
-};
-
-function getCategoryRule(categoryName) {
-  return CATEGORY_RULES.find((c) => c.name === categoryName) || CATEGORY_RULES[0];
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-function formatAuthorBadge(book) {
-  const parts = [];
-  if (book.author_study_status === 'cursando') {
-    parts.push(`Cursando ${book.author_qualification || ''}`.trim());
-  } else if (book.author_study_status === 'formado') {
-    parts.push(book.author_qualification || 'Formado');
-  } else if (book.author_qualification) {
-    parts.push(book.author_qualification);
+function safeUrl(url) {
+  if (!url) return '';
+  const trimmed = String(url).trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return '';
+}
+
+function countWords(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return 0;
+  return clean.split(/\s+/).length;
+}
+
+function sectionBadge(ch) {
+  if (ch.section_type === 'preface' || ch.chapter_number === -1) return 'Prefácio';
+  if (ch.section_type === 'introduction' || ch.chapter_number === 0) return 'Introdução';
+  if (ch.section_type === 'conclusion' || ch.chapter_number === 9999) return 'Conclusão';
+  return `Cap. ${ch.chapter_number}`;
+}
+
+function isTechnicalCategory(cat) {
+  return TECHNICAL_CATEGORIES.includes(cat);
+}
+
+function renderBookCoverHtml(book, authorName, compact = false) {
+  const theme = COVER_THEMES[book.cover_theme] || COVER_THEMES.cosmos;
+  const heightClass = compact ? 'h-48' : 'h-64';
+  const titleSize = compact ? 'text-base' : 'text-xl';
+
+  if (book.cover_url) {
+    return `
+      <div class="relative ${heightClass} w-full rounded-xl overflow-hidden border border-white/15 shadow-lg bg-slate-950">
+        <img src="${escapeHtml(book.cover_url)}" alt="Capa de ${escapeHtml(book.title)}" class="w-full h-full object-cover" />
+        <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent flex flex-col justify-end p-4">
+          <span class="text-[10px] uppercase tracking-widest text-cyan-300 font-semibold">${escapeHtml(book.category || 'Editorial')}</span>
+          <h4 class="${titleSize} font-bold text-white leading-tight line-clamp-2">${escapeHtml(book.title)}</h4>
+          ${authorName ? `<p class="text-xs text-slate-300 mt-1">${escapeHtml(authorName)}</p>` : ''}
+        </div>
+      </div>
+    `;
   }
-  if (book.author_course) parts.push(book.author_course);
-  if (book.author_institution) parts.push(book.author_institution);
-  return parts.join(' • ');
+
+  return `
+    <div class="relative ${heightClass} w-full rounded-xl overflow-hidden border border-white/15 shadow-lg p-5 flex flex-col justify-between" style="background: ${theme.bg};">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] uppercase tracking-widest px-2 py-0.5 rounded-full bg-black/35 text-white/90 border border-white/15">${escapeHtml(book.category || 'Editorial')}</span>
+        <span class="text-[10px] font-semibold tracking-wider text-white/75">ELOLUME</span>
+      </div>
+      <div class="my-auto py-2">
+        <h4 class="${titleSize} font-bold text-white leading-snug line-clamp-3">${escapeHtml(book.title)}</h4>
+        ${book.subtitle ? `<p class="text-xs text-white/80 mt-1.5 line-clamp-2">${escapeHtml(book.subtitle)}</p>` : ''}
+      </div>
+      <div class="pt-2 border-t border-white/15 flex items-center justify-between text-xs text-white/85">
+        <span class="truncate">${escapeHtml(authorName || 'Autor EloLume')}</span>
+        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${theme.accent};"></span>
+      </div>
+    </div>
+  `;
 }
 
-function renderEditorialSeal(book) {
+function renderSealBadge(book) {
+  if (book.status !== 'published') {
+    return `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">Rascunho (Privado)</span>`;
+  }
   if (book.is_featured) {
-    return `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 border border-amber-300/60 text-amber-200">★ Selo Editorial EloLume • Em Destaque</span>`;
+    return `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/40 font-semibold">★ Selo Editorial EloLume • Em Destaque</span>`;
   }
   if (book.requires_endorsement) {
-    return `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-800/90 border border-slate-600 text-slate-300">Publicação Independente • Não Revisada por Pares (${Number(book.endorsements_count || 0)}/${book.required_endorsements})</span>`;
+    const count = book.endorsements_count || 0;
+    const req = book.required_endorsements || 5;
+    return `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600/60">Publicação Independente • Não Revisada por Pares (${count}/${req} endossos)</span>`;
   }
-  return `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-800/80 border border-slate-700 text-slate-300">Publicação Independente</span>`;
+  return `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">Publicado • Obra Livre</span>`;
 }
 
-export function mount(container, { store, services }) {
+export async function mount(stageElement, { store, services } = {}) {
+  const db = services?.db || dbModule;
   const controller = new AbortController();
   const { signal } = controller;
 
-  let activeTab = 'studio';
-  let publishedBooks = [];
-  let myBooks = [];
-  let searchQuery = '';
-  let loading = false;
-  let lastUserId = store.getState().user?.id || null;
+  const state = {
+    tab: 'biblioteca',
+    user: null,
+    profile: null,
+    loading: false,
+    publishedBooks: [],
+    filterCategory: 'Todas',
+    searchQuery: '',
+    readerMode: null,
+    myBooks: [],
+    showCreateForm: false,
+    createCategory: TECHNICAL_CATEGORIES[0],
+    createStudyStatus: 'cursando',
+    activeBook: null,
+    structure: { chapters: [], pages: [], references: [] },
+    studioView: 'overview',
+    activeChapterId: null,
+    activePageId: null,
+    editorContent: '',
+    isDirty: false,
+    saving: false,
+    showTermsModal: false,
+  };
 
-  let selectedBook = null;
-  let chapters = [];
-  let pagesByChapter = {};
-  let expandedChapterId = null;
-  let selectedPage = null;
-  let showPublishModal = false;
-
-  let readingBook = null;
-  let readerChapters = [];
-  let readerPages = [];
-  let readerChapterIdx = 0;
-  let readerPageIdx = 0;
-  let fontSize = 17;
-  let highContrast = false;
-
-  async function loadInitial() {
-    const user = store.getState().user;
-    if (!user) {
-      publishedBooks = [];
-      myBooks = [];
-      render();
+  function showToast(message, type = 'info') {
+    if (typeof services?.toast === 'function') {
+      services.toast(message, type);
       return;
     }
+    if (typeof window.showToast === 'function') {
+      window.showToast(message, type);
+      return;
+    }
+    let container = document.getElementById('elolume-editorial-toast');
+    if (!container) {
+      container = document.createElement('div');
+      container.id = 'elolume-editorial-toast';
+      container.className = 'fixed bottom-5 left-5 z-50 max-w-md';
+      document.body.appendChild(container);
+    }
+    const colors =
+      type === 'error'
+        ? 'bg-rose-950/95 border-rose-500/50 text-rose-100'
+        : type === 'success'
+        ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100'
+        : 'bg-slate-900/95 border-cyan-500/40 text-slate-100';
+    container.innerHTML = `<div class="px-4 py-3 rounded-xl border shadow-2xl text-sm backdrop-blur ${colors}">${escapeHtml(message)}</div>`;
+    clearTimeout(container._timer);
+    container._timer = setTimeout(() => {
+      if (container) container.innerHTML = '';
+    }, 4000);
+  }
 
-    loading = true;
+  function syncUserFromStore() {
+    const s = store?.getState ? store.getState() : store?.state || {};
+    state.user = s.user || null;
+    state.profile = s.profile || null;
+  }
+
+  function getAuthorDisplayName(book) {
+    if (book?.author?.full_name) return book.author.full_name;
+    if (state.user && book?.author_id === state.user.id) {
+      return state.profile?.full_name || state.user.user_metadata?.full_name || state.user.email || 'Você';
+    }
+    return 'Autor EloLume';
+  }
+
+  async function loadBiblioteca() {
+    state.loading = true;
     render();
     try {
-      const [pub, mine] = await Promise.all([
-        services.db.listPublishedBooks(),
-        services.db.listMyBooks(user.id),
-      ]);
-      publishedBooks = pub;
-      myBooks = mine;
+      state.publishedBooks = await db.listPublishedBooks({
+        category: state.filterCategory,
+        search: state.searchQuery,
+      });
     } catch (err) {
-      showToast(`Erro ao carregar Editorial: ${err.message}`, 'error');
+      showToast(err.message || 'Erro ao carregar Biblioteca Viva.', 'error');
     } finally {
-      loading = false;
+      state.loading = false;
       render();
     }
   }
 
-  async function openStudioBook(book) {
-    selectedBook = book;
-    selectedPage = null;
-    expandedChapterId = null;
-    pagesByChapter = {};
-    showPublishModal = false;
-    render();
-
-    try {
-      chapters = await services.db.listBookChapters(book.id);
-      if (chapters.length > 0) {
-        expandedChapterId = chapters[0].id;
-        pagesByChapter[chapters[0].id] = await services.db.listChapterPages(chapters[0].id);
-        selectedPage = pagesByChapter[chapters[0].id][0] || null;
-      }
-    } catch (err) {
-      showToast(`Erro ao abrir capítulos: ${err.message}`, 'error');
-    }
-    render();
-  }
-
-  async function toggleChapterFolder(chapterId) {
-    if (expandedChapterId === chapterId) {
-      expandedChapterId = null;
+  async function loadMyBooks() {
+    if (!state.user) {
+      state.myBooks = [];
       render();
       return;
     }
-    expandedChapterId = chapterId;
-    if (!pagesByChapter[chapterId]) {
-      try {
-        pagesByChapter[chapterId] = await services.db.listChapterPages(chapterId);
-      } catch (err) {
-        showToast(`Erro ao carregar páginas: ${err.message}`, 'error');
-      }
-    }
+    state.loading = true;
     render();
-  }
-
-  async function openReaderBook(book) {
-    readingBook = book;
-    readerChapterIdx = 0;
-    readerPageIdx = 0;
-    readerChapters = [];
-    readerPages = [];
-    render();
-
     try {
-      readerChapters = await services.db.listBookChapters(book.id);
-      if (readerChapters.length > 0) {
-        readerPages = await services.db.listChapterPages(readerChapters[0].id);
-      }
+      state.myBooks = await db.listMyBooks(state.user.id);
     } catch (err) {
-      showToast(`Erro ao abrir obra: ${err.message}`, 'error');
+      showToast(err.message || 'Erro ao carregar seus livros.', 'error');
+    } finally {
+      state.loading = false;
+      render();
     }
+  }
+
+  async function openBookInStudio(book) {
+    state.activeBook = book;
+    state.studioView = 'overview';
+    state.activeChapterId = null;
+    state.activePageId = null;
+    state.editorContent = '';
+    state.isDirty = false;
+    state.loading = true;
+    render();
+    try {
+      state.structure = await db.listBookStructure(book.id);
+    } catch (err) {
+      showToast(err.message || 'Erro ao abrir livro no estúdio.', 'error');
+    } finally {
+      state.loading = false;
+      render();
+    }
+  }
+
+  async function refreshActiveStructure() {
+    if (!state.activeBook) return;
+    state.structure = await db.listBookStructure(state.activeBook.id);
+  }
+
+  function getActiveChapter() {
+    return state.structure.chapters.find((c) => c.id === state.activeChapterId) || null;
+  }
+
+  function getActivePage() {
+    const ch = getActiveChapter();
+    if (!ch) return null;
+    return ch.pages.find((p) => p.id === state.activePageId) || null;
+  }
+
+  async function saveCurrentPageIfNeeded(silent = false) {
+    if (!state.activePageId || !state.isDirty) return true;
+    state.saving = true;
+    updateSaveIndicator();
+    try {
+      const updated = await db.updatePage(state.activePageId, {
+        content: state.editorContent,
+      });
+      const ch = getActiveChapter();
+      if (ch) {
+        const idx = ch.pages.findIndex((p) => p.id === state.activePageId);
+        if (idx >= 0) ch.pages[idx] = updated;
+      }
+      state.isDirty = false;
+      if (!silent) showToast('Página salva na nuvem.', 'success');
+      return true;
+    } catch (err) {
+      showToast(err.message || 'Erro ao salvar página.', 'error');
+      return false;
+    } finally {
+      state.saving = false;
+      updateSaveIndicator();
+    }
+  }
+
+  function updateSaveIndicator() {
+    const badge = stageElement.querySelector('#editor-save-status');
+    const nextBtn = stageElement.querySelector('#btn-next-or-create-page');
+    const wordCounter = stageElement.querySelector('#editor-word-count');
+
+    if (badge) {
+      if (state.saving) {
+        badge.textContent = 'Salvando...';
+        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/30';
+      } else if (state.isDirty) {
+        badge.textContent = 'Alterações não salvas';
+        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/30';
+      } else {
+        badge.textContent = 'Salvo na nuvem ✓';
+        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30';
+      }
+    }
+
+    if (wordCounter) {
+      wordCounter.textContent = `${countWords(state.editorContent)} palavras`;
+    }
+
+    if (nextBtn && nextBtn.dataset.mode === 'create') {
+      const hasText = state.editorContent.trim().length > 0;
+      nextBtn.disabled = !hasText;
+      nextBtn.classList.toggle('opacity-45', !hasText);
+      nextBtn.classList.toggle('cursor-not-allowed', !hasText);
+    }
+  }
+
+  async function openPageInEditor(chapterId, pageId) {
+    const saved = await saveCurrentPageIfNeeded(true);
+    if (!saved) return;
+
+    state.studioView = 'editor';
+    state.activeChapterId = chapterId;
+    state.activePageId = pageId;
+    const ch = state.structure.chapters.find((c) => c.id === chapterId);
+    const pg = ch?.pages.find((p) => p.id === pageId);
+    state.editorContent = pg?.content || '';
+    state.isDirty = false;
     render();
   }
 
-  function syncStudyStatusUI() {
-    const statusSelect = container.querySelector('#book-study-status');
-    const detailBox = container.querySelector('#study-detail-box');
-    const levelLabel = container.querySelector('#book-qual-label');
-    const levelSelect = container.querySelector('#book-qual-input');
-    const courseInput = container.querySelector('#book-course-input');
-    const registryBox = container.querySelector('#book-registry-box');
-    if (!statusSelect || !detailBox || !levelSelect || !registryBox) return;
-
-    const status = statusSelect.value;
-    if (!status) {
-      detailBox.classList.add('hidden');
-      return;
-    }
-
-    detailBox.classList.remove('hidden');
-    const options = STUDY_LEVELS[status] || [];
-    levelSelect.innerHTML = options.map((opt) => `<option value="${escapeText(opt)}">${escapeText(opt)}</option>`).join('');
-
-    if (status === 'cursando') {
-      levelLabel.textContent = 'Nível em andamento';
-      courseInput.placeholder = 'Curso / Área de estudo (ex.: Engenharia de Computação)';
-      registryBox.classList.add('hidden');
-    } else {
-      levelLabel.textContent = 'Titulação concluída';
-      courseInput.placeholder = 'Curso / Especialização (ex.: Engenharia Civil, Teologia)';
-      registryBox.classList.remove('hidden');
+  async function createSectionWithFirstPage({ sectionType, title, chapterNumber }) {
+    const saved = await saveCurrentPageIfNeeded(true);
+    if (!saved || !state.activeBook) return;
+    try {
+      const chapter = await db.createChapter({
+        bookId: state.activeBook.id,
+        title,
+        chapterNumber,
+        sectionType,
+      });
+      const page1 = await db.createPage({
+        chapterId: chapter.id,
+        pageNumber: 1,
+        content: '',
+      });
+      await refreshActiveStructure();
+      await openPageInEditor(chapter.id, page1.id);
+      showToast(`${title} criada — Página 1 pronta para escrever.`, 'success');
+    } catch (err) {
+      showToast(err.message || 'Erro ao criar seção.', 'error');
     }
   }
 
-  function syncCategoryFormUI() {
-    const select = container.querySelector('#book-cat-input');
-    const qualBox = container.querySelector('#author-qualification-box');
-    const ruleHint = container.querySelector('#endorsement-rule-hint');
-    if (!select || !qualBox || !ruleHint) return;
+  function buildFlatReaderPages(structure) {
+    const list = [];
+    for (const ch of structure.chapters) {
+      for (const pg of ch.pages) {
+        list.push({
+          type: 'page',
+          chapter: ch,
+          page: pg,
+        });
+      }
+    }
+    if (structure.references && structure.references.length > 0) {
+      list.push({
+        type: 'references',
+        references: structure.references,
+      });
+    }
+    return list;
+  }
 
-    const rule = getCategoryRule(select.value);
-    if (rule.requiresEndorsement) {
-      qualBox.classList.remove('hidden');
-      ruleHint.className = 'p-2.5 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-[11px] text-indigo-200 leading-relaxed';
-      ruleHint.textContent = `Área técnica/acadêmica: informe sua formação. A obra entra inicialmente como Publicação Independente (Não Revisada por Pares) e recebe o Selo Editorial EloLume + Destaque ao atingir ${rule.endorsements} endossos de especialistas verificados.`;
-      syncStudyStatusUI();
-    } else {
-      qualBox.classList.add('hidden');
-      ruleHint.className = 'p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] text-emerald-200 leading-relaxed';
-      ruleHint.textContent = 'Obra livre: não exige declaração de formação nem endosso. Ao publicar, você assina apenas o Termo Editorial.';
+  async function openReader(book, fromStudio = false) {
+    if (fromStudio) {
+      const saved = await saveCurrentPageIfNeeded(true);
+      if (!saved) return;
+    }
+    try {
+      const structure = fromStudio ? state.structure : await db.listBookStructure(book.id);
+      const flatPages = buildFlatReaderPages(structure);
+      state.readerMode = {
+        book,
+        structure,
+        flatPages,
+        currentIndex: -1,
+        fromStudio,
+      };
+      render();
+    } catch (err) {
+      showToast(err.message || 'Erro ao abrir leitor.', 'error');
     }
   }
 
-  function renderPublishTermsModal() {
-    if (!showPublishModal || !selectedBook) return '';
+  function renderBibliotecaView() {
+    const cards = state.publishedBooks
+      .map((book) => {
+        const authorName = getAuthorDisplayName(book);
+        return `
+          <article class="rounded-2xl bg-slate-900/75 border border-white/10 p-4 flex flex-col gap-3 hover:border-cyan-400/40 transition">
+            ${renderBookCoverHtml(book, authorName, true)}
+            <div class="flex flex-wrap gap-1.5">${renderSealBadge(book)}</div>
+            ${book.synopsis ? `<p class="text-xs text-slate-300 line-clamp-2">${escapeHtml(book.synopsis)}</p>` : ''}
+            ${
+              book.author_course || book.author_institution
+                ? `<p class="text-[11px] text-slate-400">Formação declarada: ${escapeHtml(
+                    [book.author_qualification, book.author_course, book.author_institution].filter(Boolean).join(' • ')
+                  )}</p>`
+                : ''
+            }
+            <button data-action="read-published" data-book-id="${book.id}" class="mt-auto w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-sm font-medium transition">
+              Ler obra
+            </button>
+          </article>
+        `;
+      })
+      .join('');
+
     return `
-      <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-        <form id="publish-terms-form" class="w-full max-w-lg rounded-2xl border border-cyan-400/35 bg-slate-900 p-6 space-y-4 shadow-2xl">
+      <div class="space-y-5">
+        <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between bg-slate-900/60 border border-white/10 rounded-2xl p-4">
+          <input
+            id="bib-search"
+            type="search"
+            value="${escapeHtml(state.searchQuery)}"
+            placeholder="Buscar por título, tema ou sinopse..."
+            class="flex-1 bg-slate-950/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400"
+          />
+          <select id="bib-category" class="bg-slate-950/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
+            <option value="Todas" ${state.filterCategory === 'Todas' ? 'selected' : ''}>Todas as áreas</option>
+            ${ALL_CATEGORIES.map(
+              (cat) => `<option value="${escapeHtml(cat)}" ${state.filterCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
+            ).join('')}
+          </select>
+        </div>
+
+        ${
+          state.loading
+            ? `<div class="text-center py-12 text-slate-400 text-sm">Carregando Biblioteca Viva...</div>`
+            : state.publishedBooks.length === 0
+            ? `<div class="text-center py-14 rounded-2xl bg-slate-900/50 border border-white/10 space-y-2">
+                 <p class="text-slate-200 font-medium">Nenhuma obra publicada encontrada nesse filtro.</p>
+                 <p class="text-xs text-slate-400">Publique sua primeira obra no Estúdio do Autor para inaugurá-la aqui.</p>
+               </div>`
+            : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${cards}</div>`
+        }
+      </div>
+    `;
+  }
+
+  function renderReaderView() {
+    const { book, structure, flatPages, currentIndex, fromStudio } = state.readerMode;
+    const authorName = getAuthorDisplayName(book);
+    const totalSlides = flatPages.length;
+
+    let bodyHtml = '';
+
+    if (currentIndex === -1) {
+      const tocItems = structure.chapters
+        .map((ch) => {
+          const firstIdx = flatPages.findIndex((item) => item.type === 'page' && item.chapter.id === ch.id);
+          return `
+            <button
+              data-action="reader-jump"
+              data-index="${firstIdx}"
+              ${firstIdx < 0 ? 'disabled' : ''}
+              class="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-950/60 hover:bg-slate-800/80 border border-white/10 flex items-center justify-between text-sm transition ${
+                firstIdx < 0 ? 'opacity-45 cursor-not-allowed' : ''
+              }"
+            >
+              <span class="text-slate-100"><strong class="text-cyan-300">${escapeHtml(sectionBadge(ch))}</strong> — ${escapeHtml(ch.title)}</span>
+              <span class="text-xs text-slate-400">${ch.pages.length} pág.</span>
+            </button>
+          `;
+        })
+        .join('');
+
+      const refIndex = flatPages.findIndex((item) => item.type === 'references');
+
+      bodyHtml = `
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+          <div class="md:col-span-5 space-y-3">
+            ${renderBookCoverHtml(book, authorName, false)}
+            <div class="flex flex-wrap gap-2">${renderSealBadge(book)}</div>
+            ${
+              book.author_course || book.author_institution
+                ? `<div class="text-xs text-slate-300 bg-slate-950/60 border border-white/10 rounded-xl p-3">
+                     <span class="text-slate-400 block mb-0.5">Vínculo acadêmico declarado:</span>
+                     ${escapeHtml(
+                       [
+                         book.author_study_status === 'cursando' ? 'Cursando' : book.author_study_status === 'formado' ? 'Formado' : null,
+                         book.author_qualification,
+                         book.author_course,
+                         book.author_institution,
+                         book.author_registry ? `Reg.: ${book.author_registry}` : null,
+                       ]
+                         .filter(Boolean)
+                         .join(' • ')
+                     )}
+                   </div>`
+                : ''
+            }
+          </div>
+          <div class="md:col-span-7 space-y-4">
+            <div>
+              <h2 class="text-2xl font-bold text-white">${escapeHtml(book.title)}</h2>
+              ${book.subtitle ? `<p class="text-slate-300 mt-1">${escapeHtml(book.subtitle)}</p>` : ''}
+              ${book.synopsis ? `<p class="text-sm text-slate-400 mt-3 leading-relaxed">${escapeHtml(book.synopsis)}</p>` : ''}
+            </div>
+
+            <div class="space-y-2 pt-2">
+              <div class="flex items-center justify-between">
+                <h3 class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Sumário Automático</h3>
+                <span class="text-xs text-slate-400">${structure.pages.length} página(s)</span>
+              </div>
+              ${
+                tocItems ||
+                `<p class="text-xs text-slate-400 bg-slate-950/50 rounded-xl p-3 border border-white/10">Nenhuma seção escrita ainda.</p>`
+              }
+              ${
+                refIndex >= 0
+                  ? `<button data-action="reader-jump" data-index="${refIndex}" class="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-950/60 hover:bg-slate-800/80 border border-cyan-500/25 flex items-center justify-between text-sm transition">
+                       <span class="text-cyan-200 font-medium">Referências / Bibliografia</span>
+                       <span class="text-xs text-cyan-300">${structure.references.length} fonte(s)</span>
+                     </button>`
+                  : ''
+              }
+            </div>
+
+            ${
+              totalSlides > 0
+                ? `<button data-action="reader-jump" data-index="0" class="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm transition">
+                     Começar leitura →
+                   </button>`
+                : ''
+            }
+          </div>
+        </div>
+      `;
+    } else {
+      const item = flatPages[currentIndex];
+      if (item?.type === 'references') {
+        bodyHtml = `
+          <div class="max-w-3xl mx-auto space-y-5">
+            <div class="border-b border-white/10 pb-3">
+              <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Fontes da Obra</span>
+              <h3 class="text-2xl font-bold text-white mt-1">Referências / Bibliografia</h3>
+            </div>
+            <ol class="space-y-3 list-decimal list-inside">
+              ${item.references
+                .map((ref) => {
+                  const link = safeUrl(ref.url);
+                  return `
+                    <li class="p-3.5 rounded-xl bg-slate-950/65 border border-white/10 text-sm text-slate-200">
+                      ${
+                        link
+                          ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="text-cyan-300 hover:text-cyan-200 underline underline-offset-4 font-medium">${escapeHtml(ref.title)} ↗</a>`
+                          : `<span class="font-medium text-white">${escapeHtml(ref.title)}</span>`
+                      }
+                      ${ref.notes ? `<p class="text-xs text-slate-400 mt-1 ml-5">${escapeHtml(ref.notes)}</p>` : ''}
+                      ${link ? `<p class="text-[11px] text-slate-500 mt-1 ml-5 truncate">${escapeHtml(link)}</p>` : ''}
+                    </li>
+                  `;
+                })
+                .join('')}
+            </ol>
+          </div>
+        `;
+      } else if (item?.type === 'page') {
+        bodyHtml = `
+          <div class="max-w-3xl mx-auto space-y-5">
+            <div class="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">${escapeHtml(sectionBadge(item.chapter))}</span>
+                <h3 class="text-xl font-bold text-white">${escapeHtml(item.chapter.title)}</h3>
+              </div>
+              <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">Página ${item.page.page_number}</span>
+            </div>
+            <div class="text-slate-100 leading-relaxed whitespace-pre-wrap text-[15px] min-h-[260px]">${escapeHtml(
+              item.page.content || '(Página sem conteúdo)'
+            )}</div>
+          </div>
+        `;
+      }
+    }
+
+    return `
+      <div class="rounded-2xl bg-slate-900/80 border border-white/10 p-5 md:p-7 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div class="flex items-center gap-3">
+            <button data-action="close-reader" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
+              ← ${fromStudio ? 'Voltar ao Estúdio' : 'Voltar à Biblioteca'}
+            </button>
+            ${
+              fromStudio
+                ? `<span class="text-xs px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/30">Pré-visualização como Leitor</span>`
+                : ''
+            }
+          </div>
+          ${
+            currentIndex >= 0
+              ? `<button data-action="reader-jump" data-index="-1" class="text-xs text-cyan-300 hover:text-cyan-200 underline underline-offset-4">Ver Capa & Sumário</button>`
+              : ''
+          }
+        </div>
+
+        ${bodyHtml}
+
+        ${
+          currentIndex >= 0
+            ? `<div class="flex items-center justify-between pt-4 border-t border-white/10">
+                 <button data-action="reader-prev" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm transition">
+                   ← ${currentIndex === 0 ? 'Capa e Sumário' : 'Página anterior'}
+                 </button>
+                 <span class="text-xs text-slate-400">${currentIndex + 1} / ${totalSlides}</span>
+                 <button data-action="reader-next" ${currentIndex >= totalSlides - 1 ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-sm transition ${
+                   currentIndex >= totalSlides - 1 ? 'opacity-40 cursor-not-allowed' : ''
+                 }">
+                   Próxima página →
+                 </button>
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
+  function renderCreateBookForm() {
+    const isTech = isTechnicalCategory(state.createCategory);
+    return `
+      <form id="form-create-book" class="rounded-2xl bg-slate-900/80 border border-cyan-400/30 p-5 space-y-4 max-w-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="text-lg font-bold text-white">Novo Livro na Nuvem</h3>
+          <button type="button" data-action="toggle-create-form" class="text-xs text-slate-400 hover:text-white">Cancelar</button>
+        </div>
+
+        <div class="space-y-3">
           <div>
-            <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-bold">Normas Editoriais EloLume</span>
-            <h3 class="text-lg font-bold text-white mt-0.5">Termo de Responsabilidade para Publicação</h3>
-            <p class="text-xs text-slate-400 mt-1">Obra: <strong class="text-slate-200">${escapeText(selectedBook.title)}</strong></p>
+            <label class="block text-xs text-slate-300 mb-1">Título do Livro *</label>
+            <input name="title" required placeholder="Ex.: Fundamentos de Engenharia de Sistemas" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Subtítulo (opcional)</label>
+            <input name="subtitle" placeholder="Ex.: Uma abordagem prática do conceito à arquitetura" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Área / Categoria *</label>
+            <select name="category" id="create-book-category" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
+              ${ALL_CATEGORIES.map(
+                (cat) => `<option value="${escapeHtml(cat)}" ${state.createCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
+              ).join('')}
+            </select>
+          </div>
+
+          ${
+            isTech
+              ? `<div class="rounded-xl bg-indigo-950/60 border border-indigo-400/30 p-3.5 text-xs text-indigo-100 leading-relaxed">
+                   Área técnica/acadêmica: informe sua formação. A obra entra inicialmente como <strong>Publicação Independente (Não Revisada por Pares)</strong>, exige pelo menos 1 fonte em <strong>Referências</strong> para publicar, e recebe o <strong>Selo Editorial EloLume + Destaque</strong> ao atingir 5 endossos de especialistas verificados.
+                 </div>
+
+                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                   <div>
+                     <label class="block text-xs text-slate-300 mb-1">Formação na área *</label>
+                     <select name="author_study_status" id="create-study-status" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
+                       <option value="cursando" ${state.createStudyStatus === 'cursando' ? 'selected' : ''}>Em andamento (Cursando)</option>
+                       <option value="formado" ${state.createStudyStatus === 'formado' ? 'selected' : ''}>Formado (Concluído)</option>
+                     </select>
+                   </div>
+                   <div>
+                     <label class="block text-xs text-slate-300 mb-1">${state.createStudyStatus === 'cursando' ? 'Nível em andamento *' : 'Titulação *'}</label>
+                     <select name="author_qualification" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
+                       ${
+                         state.createStudyStatus === 'cursando'
+                           ? ['Graduação', 'Pós-graduação / Especialização', 'Mestrado', 'Doutorado']
+                               .map((opt) => `<option value="${opt}">${opt}</option>`)
+                               .join('')
+                           : ['Graduado', 'Especialista (Pós-graduado)', 'Mestre', 'Doutor (PhD)', 'Professor Universitário']
+                               .map((opt) => `<option value="${opt}">${opt}</option>`)
+                               .join('')
+                       }
+                     </select>
+                   </div>
+                 </div>
+
+                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                   <div>
+                     <label class="block text-xs text-slate-300 mb-1">${state.createStudyStatus === 'cursando' ? 'Curso *' : 'Curso / Especialização *'}</label>
+                     <input name="author_course" required placeholder="Ex.: Engenharia da Computação" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
+                   </div>
+                   <div>
+                     <label class="block text-xs text-slate-300 mb-1">Instituição *</label>
+                     <input name="author_institution" required placeholder="Ex.: Universidade São Judas Tadeu" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
+                   </div>
+                 </div>
+
+                 ${
+                   state.createStudyStatus === 'formado'
+                     ? `<div>
+                          <label class="block text-xs text-slate-300 mb-1">Registro profissional ou acadêmico (opcional)</label>
+                          <input name="author_registry" placeholder="Ex.: CREA, CRM, OAB, Lattes ou ORCID" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
+                        </div>`
+                     : ''
+                 }`
+              : `<div class="rounded-xl bg-emerald-950/40 border border-emerald-400/25 p-3 text-xs text-emerald-100">
+                   Categoria livre: não exige declaração de formação acadêmica nem endossos para publicar.
+                 </div>`
+          }
+
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Sinopse (opcional)</label>
+            <textarea name="synopsis" rows="3" placeholder="Sobre o que é esta obra?" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"></textarea>
+          </div>
+        </div>
+
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition">
+          Criar Livro na Nuvem
+        </button>
+      </form>
+    `;
+  }
+
+  function renderStudioBookList() {
+    if (!state.user) {
+      return `
+        <div class="rounded-2xl bg-slate-900/70 border border-white/10 p-8 text-center space-y-3">
+          <h3 class="text-lg font-bold text-white">Entre na sua conta para abrir o Estúdio do Autor</h3>
+          <p class="text-sm text-slate-400">Seus rascunhos, capítulos, capa e referências ficam sincronizados com segurança na nuvem.</p>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-lg font-bold text-white">Meus Livros</h3>
+            <p class="text-xs text-slate-400">Crie, organize seções, escreva página por página e publique na Biblioteca Viva.</p>
+          </div>
+          <button data-action="toggle-create-form" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition">
+            + Novo Livro
+          </button>
+        </div>
+
+        ${state.showCreateForm ? renderCreateBookForm() : ''}
+
+        ${
+          state.loading
+            ? `<div class="text-center py-10 text-slate-400 text-sm">Carregando seus livros...</div>`
+            : state.myBooks.length === 0
+            ? `<div class="rounded-2xl bg-slate-900/55 border border-white/10 p-10 text-center space-y-2">
+                 <p class="text-slate-200 font-medium">Você ainda não criou nenhum livro.</p>
+                 <p class="text-xs text-slate-400">Clique em <strong>+ Novo Livro</strong> para começar sua obra.</p>
+               </div>`
+            : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                 ${state.myBooks
+                   .map(
+                     (book) => `
+                       <div class="rounded-2xl bg-slate-900/75 border border-white/10 p-4 flex flex-col gap-3 hover:border-cyan-400/40 transition">
+                         ${renderBookCoverHtml(book, getAuthorDisplayName(book), true)}
+                         <div class="flex flex-wrap gap-1.5">${renderSealBadge(book)}</div>
+                         <div class="flex items-center gap-2 mt-auto pt-1">
+                           <button data-action="open-studio-book" data-book-id="${book.id}" class="flex-1 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-sm font-medium transition">
+                             Abrir Estúdio
+                           </button>
+                           <button data-action="delete-book" data-book-id="${book.id}" title="Excluir livro" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-400/25 text-xs transition">
+                             Excluir
+                           </button>
+                         </div>
+                       </div>
+                     `
+                   )
+                   .join('')}
+               </div>`
+        }
+      </div>
+    `;
+  }
+
+  function renderStudioSidebar() {
+    const book = state.activeBook;
+    const chapters = state.structure.chapters;
+    const preface = chapters.find((c) => c.section_type === 'preface' || c.chapter_number === -1);
+    const intro = chapters.find((c) => c.section_type === 'introduction' || c.chapter_number === 0);
+    const regularChapters = chapters.filter(
+      (c) => c.section_type === 'chapter' && c.chapter_number >= 1 && c.chapter_number < 9999
+    );
+    const conclusion = chapters.find((c) => c.section_type === 'conclusion' || c.chapter_number === 9999);
+    const refsCount = state.structure.references.length;
+    const refRequired = Boolean(book.requires_endorsement);
+
+    const renderSectionFolder = (ch) => {
+      const isSelected = state.studioView === 'editor' && state.activeChapterId === ch.id;
+      return `
+        <div class="rounded-xl border ${isSelected ? 'border-cyan-400/50 bg-slate-800/80' : 'border-white/10 bg-slate-950/60'} p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-1.5">
+            <div class="min-w-0">
+              <span class="text-[11px] font-semibold ${ch.is_finished ? 'text-emerald-300' : 'text-cyan-300'}">
+                ${escapeHtml(sectionBadge(ch))} ${ch.is_finished ? '✓' : ''}
+              </span>
+              <p class="text-xs font-medium text-white truncate" title="${escapeHtml(ch.title)}">${escapeHtml(ch.title)}</p>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button data-action="rename-chapter" data-chapter-id="${ch.id}" title="Renomear seção" class="p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white text-xs">✎</button>
+              <button data-action="delete-chapter" data-chapter-id="${ch.id}" title="Excluir seção" class="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 text-xs">✕</button>
+            </div>
+          </div>
+
+          <div class="space-y-1 pl-2 border-l border-white/10">
+            ${ch.pages
+              .map(
+                (pg) => `
+                  <button
+                    data-action="select-page"
+                    data-chapter-id="${ch.id}"
+                    data-page-id="${pg.id}"
+                    class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition ${
+                      state.studioView === 'editor' && state.activePageId === pg.id
+                        ? 'bg-cyan-500/25 text-cyan-100 font-medium'
+                        : 'text-slate-300 hover:bg-white/5'
+                    }"
+                  >
+                    <span>Página ${pg.page_number}</span>
+                    <span class="text-[10px] text-slate-400">${countWords(pg.content)} pal.</span>
+                  </button>
+                `
+              )
+              .join('')}
+            <button data-action="add-page" data-chapter-id="${ch.id}" class="w-full text-left px-2.5 py-1 text-xs text-cyan-300 hover:text-cyan-200 transition">
+              + Nova Página
+            </button>
+          </div>
+        </div>
+      `;
+    };
+
+    return `
+      <aside class="lg:col-span-4 rounded-2xl bg-slate-900/75 border border-white/10 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Estrutura do Livro</span>
+          <span class="text-[11px] text-slate-400">${state.structure.pages.length} pág.</span>
+        </div>
+
+        <button data-action="show-overview" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
+          state.studioView === 'overview' || state.studioView === 'editBook'
+            ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
+            : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/70'
+        }">
+          <span>Capa / Folha de Rosto</span>
+          <span class="text-[10px] text-cyan-300">Mesa</span>
+        </button>
+
+        ${
+          preface
+            ? renderSectionFolder(preface)
+            : `<button data-action="create-fixed-section" data-section="preface" class="w-full text-left px-3 py-2 rounded-xl border border-dashed border-white/15 hover:border-cyan-400/40 text-xs text-slate-300 hover:text-cyan-200 transition">
+                 + Dedicatória / Prefácio <span class="text-slate-500">(opcional)</span>
+               </button>`
+        }
+
+        ${
+          intro
+            ? renderSectionFolder(intro)
+            : `<button data-action="create-fixed-section" data-section="introduction" class="w-full text-left px-3 py-2.5 rounded-xl border border-dashed border-cyan-400/40 bg-cyan-500/5 hover:bg-cyan-500/15 text-xs text-cyan-200 font-medium transition">
+                 + Criar Introdução
+               </button>`
+        }
+
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Capítulos</span>
+            <span class="text-[11px] text-slate-400">${regularChapters.length} cap.</span>
+          </div>
+          ${regularChapters.map(renderSectionFolder).join('')}
+          <form id="form-add-chapter" class="flex gap-1.5 pt-1">
+            <input name="chapter_title" placeholder="Título do novo capítulo..." class="flex-1 min-w-0 bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+            <button type="submit" class="px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs shrink-0 transition">+ Cap.</button>
+          </form>
+        </div>
+
+        ${
+          conclusion
+            ? renderSectionFolder(conclusion)
+            : `<button data-action="create-fixed-section" data-section="conclusion" class="w-full text-left px-3 py-2 rounded-xl border border-dashed border-white/15 hover:border-cyan-400/40 text-xs text-slate-300 hover:text-cyan-200 transition">
+                 + Conclusão <span class="text-slate-500">(opcional)</span>
+               </button>`
+        }
+
+        <button data-action="show-references" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
+          state.studioView === 'references'
+            ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
+            : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/70'
+        }">
+          <span>Referências / Bibliografia</span>
+          <span class="text-[10px] px-2 py-0.5 rounded-full ${
+            refRequired && refsCount === 0
+              ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
+              : 'bg-slate-800 text-cyan-300'
+          }">
+            ${refsCount > 0 ? `${refsCount} fonte(s)` : refRequired ? 'Obrigatória' : 'Opcional'}
+          </span>
+        </button>
+      </aside>
+    `;
+  }
+
+  function renderStudioOverviewPanel() {
+    const book = state.activeBook;
+    const chapters = state.structure.chapters;
+    const totalPages = state.structure.pages.length;
+    const totalWords = state.structure.pages.reduce((acc, p) => acc + countWords(p.content), 0);
+    const finishedCount = chapters.filter((c) => c.is_finished).length;
+    const intro = chapters.find((c) => c.section_type === 'introduction' || c.chapter_number === 0);
+    const firstWritablePage = state.structure.pages[state.structure.pages.length - 1] || null;
+
+    return `
+      <div class="space-y-5">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+          <div class="md:col-span-5 space-y-3">
+            ${renderBookCoverHtml(book, getAuthorDisplayName(book), false)}
+
+            <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Estilo da Capa</span>
+                ${
+                  book.cover_url
+                    ? `<button data-action="remove-cover" class="text-[11px] text-rose-300 hover:text-rose-200">Usar capa automática</button>`
+                    : ''
+                }
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                ${Object.entries(COVER_THEMES)
+                  .map(
+                    ([key, t]) => `
+                      <button
+                        data-action="set-cover-theme"
+                        data-theme="${key}"
+                        title="${t.label}"
+                        class="w-7 h-7 rounded-full border-2 transition ${
+                          book.cover_theme === key && !book.cover_url ? 'border-white scale-110' : 'border-white/20 hover:scale-105'
+                        }"
+                        style="background:${t.bg};"
+                      ></button>
+                    `
+                  )
+                  .join('')}
+              </div>
+              <label class="block w-full text-center py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer transition">
+                Subir imagem própria da capa (até 3 MB)
+                <input id="input-cover-upload" type="file" accept="image/*" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div class="md:col-span-7 space-y-4">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 class="text-xl font-bold text-white">Mesa do Autor</h3>
+                <p class="text-xs text-slate-400">Tudo o que você salvar fica sincronizado na nuvem para continuar de qualquer aparelho.</p>
+              </div>
+              <button data-action="show-edit-book" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium shrink-0 transition">
+                ✎ Editar dados
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
+                <span class="text-[11px] text-slate-400 block">Seções</span>
+                <strong class="text-lg text-white">${finishedCount}/${chapters.length}</strong>
+                <span class="text-[10px] text-emerald-300 block">finalizadas</span>
+              </div>
+              <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
+                <span class="text-[11px] text-slate-400 block">Páginas</span>
+                <strong class="text-lg text-white">${totalPages}</strong>
+                <span class="text-[10px] text-slate-400 block">criadas</span>
+              </div>
+              <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
+                <span class="text-[11px] text-slate-400 block">Palavras</span>
+                <strong class="text-lg text-white">${totalWords}</strong>
+                <span class="text-[10px] text-slate-400 block">escritas</span>
+              </div>
+              <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
+                <span class="text-[11px] text-slate-400 block">Referências</span>
+                <strong class="text-lg text-white">${state.structure.references.length}</strong>
+                <span class="text-[10px] ${book.requires_endorsement && state.structure.references.length === 0 ? 'text-amber-300' : 'text-cyan-300'} block">
+                  ${book.requires_endorsement ? 'obrigatória' : 'opcional'}
+                </span>
+              </div>
+            </div>
+
+            <div class="space-y-2.5 pt-1">
+              <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Ações rápidas</span>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                ${
+                  intro
+                    ? `<button data-action="select-page" data-chapter-id="${intro.id}" data-page-id="${intro.pages[0]?.id || ''}" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
+                         Abrir Introdução
+                       </button>`
+                    : `<button data-action="create-fixed-section" data-section="introduction" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
+                         Começar pela Introdução
+                       </button>`
+                }
+
+                ${
+                  firstWritablePage
+                    ? `<button data-action="select-page" data-chapter-id="${firstWritablePage.chapter_id}" data-page-id="${firstWritablePage.id}" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs border border-white/10 transition">
+                         Continuar de onde parou
+                       </button>`
+                    : `<button data-action="quick-create-chapter-1" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs border border-white/10 transition">
+                         Criar Capítulo 1
+                       </button>`
+                }
+
+                <button data-action="show-references" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-cyan-200 font-medium text-xs border border-cyan-500/25 transition">
+                  Gerenciar Referências (${state.structure.references.length})
+                </button>
+
+                <button data-action="preview-book" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-slate-200 font-medium text-xs border border-white/10 transition">
+                  Pré-visualizar como Leitor
+                </button>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs text-slate-400">Quer contar para a comunidade sobre essa obra?</span>
+              <button data-action="share-progress-social" class="text-xs text-cyan-300 hover:text-cyan-200 font-medium underline underline-offset-4">
+                Compartilhar progresso no Social →
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderEditBookPanel() {
+    const book = state.activeBook;
+    return `
+      <form id="form-edit-book" class="space-y-4 max-w-xl">
+        <div class="flex items-center justify-between border-b border-white/10 pb-3">
+          <h3 class="text-lg font-bold text-white">Editar Dados do Livro</h3>
+          <button type="button" data-action="show-overview" class="text-xs text-slate-400 hover:text-white">Voltar</button>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Título *</label>
+          <input name="title" required value="${escapeHtml(book.title)}" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Subtítulo</label>
+          <input name="subtitle" value="${escapeHtml(book.subtitle || '')}" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Sinopse</label>
+          <textarea name="synopsis" rows="4" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">${escapeHtml(book.synopsis || '')}</textarea>
+        </div>
+        <div class="flex gap-2">
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition">Salvar Alterações</button>
+          <button type="button" data-action="show-overview" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm transition">Cancelar</button>
+        </div>
+      </form>
+    `;
+  }
+
+  function renderPageEditorPanel() {
+    const ch = getActiveChapter();
+    const pg = getActivePage();
+    if (!ch || !pg) return renderStudioOverviewPanel();
+
+    const pageIndex = ch.pages.findIndex((p) => p.id === pg.id);
+    const hasPrev = pageIndex > 0;
+    const hasNext = pageIndex >= 0 && pageIndex < ch.pages.length - 1;
+    const hasText = state.editorContent.trim().length > 0;
+
+    return `
+      <div class="flex flex-col h-full space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div>
+            <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">${escapeHtml(sectionBadge(ch))} • Página ${pg.page_number} de ${ch.pages.length}</span>
+            <h3 class="text-lg font-bold text-white">${escapeHtml(ch.title)}</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="editor-save-status" class="text-xs px-2.5 py-1 rounded-full ${
+              state.isDirty
+                ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
+                : 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30'
+            }">
+              ${state.isDirty ? 'Alterações não salvas' : 'Salvo na nuvem ✓'}
+            </span>
+            <button
+              data-action="toggle-chapter-finished"
+              data-chapter-id="${ch.id}"
+              class="px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                ch.is_finished
+                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/30'
+                  : 'bg-slate-800 text-slate-200 border-white/15 hover:bg-slate-700'
+              }"
+            >
+              ${ch.is_finished ? 'Concluído ✓ (Reabrir)' : `Finalizar ${sectionBadge(ch)} ✓`}
+            </button>
+          </div>
+        </div>
+
+        <textarea
+          id="page-editor-textarea"
+          rows="14"
+          placeholder="Escreva aqui o conteúdo desta página..."
+          class="w-full flex-1 bg-slate-950/85 border border-white/15 rounded-2xl p-4 text-[15px] leading-relaxed text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400 resize-y"
+        >${escapeHtml(state.editorContent)}</textarea>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
+          <div class="flex items-center gap-2">
+            ${
+              hasPrev
+                ? `<button data-action="prev-page" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
+                     ← Página anterior
+                   </button>`
+                : ''
+            }
+            <span id="editor-word-count" class="text-xs text-slate-400">${countWords(state.editorContent)} palavras</span>
+            ${
+              ch.pages.length > 1
+                ? `<button data-action="delete-page" data-page-id="${pg.id}" class="text-xs text-rose-400 hover:text-rose-300 ml-2">Excluir página</button>`
+                : ''
+            }
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button data-action="save-page" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-white/15 text-xs font-medium transition">
+              Salvar Página
+            </button>
+
+            ${
+              hasNext
+                ? `<button id="btn-next-or-create-page" data-mode="next" data-action="next-page" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
+                     Próxima página →
+                   </button>`
+                : `<button id="btn-next-or-create-page" data-mode="create" data-action="save-and-create-next-page" ${
+                    hasText ? '' : 'disabled'
+                  } class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition ${
+                    hasText ? '' : 'opacity-45 cursor-not-allowed'
+                  }">
+                     Salvar e criar Próxima Página →
+                   </button>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderReferencesPanel() {
+    const book = state.activeBook;
+    const refs = state.structure.references;
+    const isRequired = Boolean(book.requires_endorsement);
+
+    return `
+      <div class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div>
+            <h3 class="text-lg font-bold text-white">Referências / Bibliografia</h3>
+            <p class="text-xs text-slate-400">Adicione fontes e links clicáveis para que leitores e especialistas possam conferir sua pesquisa.</p>
+          </div>
+          <span class="text-xs px-2.5 py-1 rounded-full ${
+            isRequired ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30' : 'bg-slate-800 text-slate-300'
+          }">
+            ${isRequired ? 'Obrigatória para publicar' : 'Opcional nesta categoria'}
+          </span>
+        </div>
+
+        <form id="form-add-reference" class="rounded-2xl bg-slate-950/75 border border-white/10 p-4 space-y-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Nome / Título da Fonte *</label>
+            <input name="ref_title" required placeholder="Ex.: Tanenbaum — Organização Estruturada de Computadores" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Link da Fonte (URL, opcional)</label>
+              <input name="ref_url" placeholder="https://..." class="w-full bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Observação / Ano / Edição (opcional)</label>
+              <input name="ref_notes" placeholder="Ex.: 6ª edição, Cap. 3 (2013)" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
+            </div>
+          </div>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
+            + Adicionar Referência
+          </button>
+        </form>
+
+        <div class="space-y-2.5">
+          ${
+            refs.length === 0
+              ? `<p class="text-xs text-slate-400 text-center py-6 bg-slate-950/40 rounded-xl border border-white/10">Nenhuma referência adicionada ainda.</p>`
+              : refs
+                  .map((ref, idx) => {
+                    const link = safeUrl(ref.url);
+                    return `
+                      <div class="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 flex items-start justify-between gap-3">
+                        <div class="min-w-0 space-y-1">
+                          <div class="text-sm text-white font-medium">
+                            <span class="text-cyan-300 mr-1">${idx + 1}.</span>
+                            ${
+                              link
+                                ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="text-cyan-300 hover:text-cyan-200 underline underline-offset-4">${escapeHtml(ref.title)} ↗</a>`
+                                : escapeHtml(ref.title)
+                            }
+                          </div>
+                          ${ref.notes ? `<p class="text-xs text-slate-400">${escapeHtml(ref.notes)}</p>` : ''}
+                          ${link ? `<p class="text-[11px] text-slate-500 truncate">${escapeHtml(link)}</p>` : ''}
+                        </div>
+                        <button data-action="delete-reference" data-ref-id="${ref.id}" class="text-xs text-rose-400 hover:text-rose-300 shrink-0">Excluir</button>
+                      </div>
+                    `;
+                  })
+                  .join('')
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTermsModal() {
+    if (!state.showTermsModal || !state.activeBook) return '';
+    return `
+      <div class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <form id="form-publish-terms" class="w-full max-w-lg rounded-2xl bg-slate-900 border border-cyan-400/35 p-6 space-y-4 shadow-2xl">
+          <div>
+            <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Termo Editorial EloLume (v1.0)</span>
+            <h3 class="text-xl font-bold text-white mt-1">Confirmar Publicação</h3>
+            <p class="text-xs text-slate-400 mt-1">Antes de publicar <strong>${escapeHtml(state.activeBook.title)}</strong> na Biblioteca Viva, confirme os compromissos abaixo:</p>
           </div>
 
           <div class="space-y-3 text-xs text-slate-200">
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input id="term-original" type="checkbox" required class="mt-0.5 rounded border-slate-600" />
-              <span>Declaro que esta obra é de minha autoria original, não contém plágio e respeita direitos autorais de terceiros.</span>
+              <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
+              <span>Declaro que esta obra é original, de minha autoria e livre de plágio.</span>
             </label>
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input id="term-sources" type="checkbox" required class="mt-0.5 rounded border-slate-600" />
-              <span>Declaro que citei fontes e referências adequadas para afirmações técnicas, científicas ou acadêmicas apresentadas na obra.</span>
+              <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
+              <span>Comprometo-me a citar fontes confiáveis sempre que apresentar fatos técnicos, científicos ou dados de terceiros.</span>
             </label>
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input id="term-responsibility" type="checkbox" required class="mt-0.5 rounded border-slate-600" />
-              <span>Assumo total responsabilidade pelo conteúdo publicado e estou ciente de que a obra será exibida com o selo <strong>Publicação Independente${selectedBook.requires_endorsement ? ' (Não Revisada por Pares)' : ''}</strong> até eventual conquista do Selo Editorial EloLume.</span>
+              <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
+              <span>Assumo responsabilidade integral pelo conteúdo publicado e compreendo que obras técnicas entram como <strong>Publicação Independente (Não Revisada por Pares)</strong> até conquistarem os endossos de especialistas verificados.</span>
             </label>
           </div>
 
-          <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
-            <button type="button" id="cancel-publish-modal-btn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Cancelar</button>
-            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">Assinar Termo e Publicar</button>
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button type="button" data-action="close-terms" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Cancelar</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs">Assinar Termos e Publicar</button>
           </div>
         </form>
       </div>
     `;
   }
 
-  function renderStudioEditor() {
-    const badge = STATUS_BADGE[selectedBook.status] || STATUS_BADGE.draft;
-    const qualSummary = formatAuthorBadge(selectedBook);
-
-    const folderTree = chapters.length
-      ? chapters
-          .map((ch) => {
-            const isOpen = expandedChapterId === ch.id;
-            const chPages = pagesByChapter[ch.id] || [];
-            const pagesHtml = isOpen
-              ? `
-                <div class="pl-4 mt-1.5 space-y-1 border-l border-slate-700/80 ml-2.5">
-                  ${chPages
-                    .map((pg) => {
-                      const active = selectedPage?.id === pg.id;
-                      const cls = active
-                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40'
-                        : 'text-slate-300 hover:bg-slate-800/80 border-transparent';
-                      return `
-                        <div class="flex items-center gap-1">
-                          <button type="button" data-select-page="${pg.id}" data-chapter-id="${ch.id}" class="flex-1 text-left px-2.5 py-1.5 rounded-lg text-xs border transition truncate ${cls}">
-                            Pág. ${pg.page_number}: ${escapeText(pg.title || 'Sem título')}
-                          </button>
-                          <button type="button" data-del-page="${pg.id}" data-chapter-id="${ch.id}" class="text-[11px] text-rose-400 hover:text-rose-300 px-1.5" title="Excluir página">×</button>
-                        </div>
-                      `;
-                    })
-                    .join('')}
-                  <button type="button" data-add-page="${ch.id}" class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-cyan-300 hover:bg-cyan-500/10 transition">
-                    + Nova Página
-                  </button>
-                </div>
-              `
-              : '';
-
-            return `
-              <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-2">
-                <div class="flex items-center justify-between gap-1">
-                  <button type="button" data-toggle-chapter="${ch.id}" class="flex-1 text-left text-xs font-semibold text-white flex items-center gap-1.5 truncate">
-                    <span>${isOpen ? '📂' : '📁'}</span>
-                    <span class="truncate">Cap. ${ch.chapter_number} — ${escapeText(ch.title)}</span>
-                  </button>
-                  <button type="button" data-del-chapter="${ch.id}" class="text-[11px] text-rose-400 hover:text-rose-300 px-1.5" title="Excluir capítulo">×</button>
-                </div>
-                ${pagesHtml}
-              </div>
-            `;
-          })
-          .join('')
-      : `<p class="text-xs text-slate-400">Nenhum capítulo criado. Crie a pasta do Capítulo 1 abaixo.</p>`;
-
-    const publishActionBtn =
-      selectedBook.status === 'published'
-        ? `<button type="button" data-set-status="draft" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold transition">Voltar para Rascunho</button>`
-        : `<button type="button" id="open-publish-modal-btn" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">Publicar Livro</button>`;
-
-    const words = selectedPage?.content ? selectedPage.content.trim().split(/\s+/).filter(Boolean).length : 0;
+  function renderActiveStudioBook() {
+    const book = state.activeBook;
+    let rightPanel = '';
+    if (state.studioView === 'editor') rightPanel = renderPageEditorPanel();
+    else if (state.studioView === 'references') rightPanel = renderReferencesPanel();
+    else if (state.studioView === 'editBook') rightPanel = renderEditBookPanel();
+    else rightPanel = renderStudioOverviewPanel();
 
     return `
       <div class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border border-slate-800 bg-slate-900/80">
-          <div class="flex items-center gap-3">
-            <button type="button" id="studio-back-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">← Meus Livros</button>
-            <div>
-              <h2 class="text-base font-bold text-white">${escapeText(selectedBook.title)}</h2>
-              ${selectedBook.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(selectedBook.subtitle)}</p>` : ''}
-              <p class="text-[11px] text-slate-400 mt-0.5">
-                ${escapeText(selectedBook.category)}${qualSummary ? ` • ${escapeText(qualSummary)}` : ''}
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/75 border border-white/10 rounded-2xl p-4">
+          <div class="flex items-center gap-3 min-w-0">
+            <button data-action="back-to-my-books" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium shrink-0 transition">
+              ← Meus Livros
+            </button>
+            <div class="min-w-0">
+              <h2 class="text-base md:text-lg font-bold text-white truncate">${escapeHtml(book.title)}</h2>
+              <p class="text-xs text-slate-400 truncate">
+                ${escapeHtml(
+                  [
+                    book.category,
+                    book.author_study_status === 'cursando' ? 'Cursando' : book.author_study_status === 'formado' ? 'Formado' : null,
+                    book.author_qualification,
+                    book.author_course,
+                    book.author_institution,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')
+                )}
               </p>
             </div>
           </div>
+
           <div class="flex flex-wrap items-center gap-2">
-            ${selectedBook.status === 'published' ? renderEditorialSeal(selectedBook) : `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${badge.cls}">${badge.label}</span>`}
-            ${publishActionBtn}
+            ${renderSealBadge(book)}
+            <button data-action="preview-book" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-white/10 transition">
+              Pré-visualizar
+            </button>
+            ${
+              book.status !== 'published'
+                ? `<button data-action="open-publish" class="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition">
+                     Publicar Livro
+                   </button>`
+                : ''
+            }
           </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <aside class="lg:col-span-4 rounded-2xl border border-slate-800 bg-slate-900/75 p-4 space-y-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-300">Pastas de Capítulos</h3>
-              <span class="text-[11px] text-slate-400">${chapters.length} cap.</span>
-            </div>
-            <div class="space-y-2 max-h-96 overflow-y-auto">${folderTree}</div>
-            <form id="new-chapter-form" class="pt-2 border-t border-slate-800 flex gap-2">
-              <input id="new-chapter-title" type="text" required placeholder="Título do novo capítulo..." class="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400" />
-              <button type="submit" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs">+ Cap.</button>
-            </form>
-          </aside>
-
-          <div class="lg:col-span-8 rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
-            ${
-              selectedPage
-                ? `
-                <form id="page-editor-form" class="space-y-3">
-                  <div class="flex items-center justify-between gap-2">
-                    <input id="page-title-input" type="text" value="${escapeText(selectedPage.title || '')}" placeholder="Título da página" class="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:border-cyan-400" />
-                    <span class="text-xs text-slate-400 shrink-0">${words} palavras</span>
-                  </div>
-                  <textarea id="page-content-input" rows="14" placeholder="Escreva o conteúdo desta página aqui..." class="w-full rounded-xl bg-slate-950 border border-slate-700 p-4 text-sm text-slate-100 leading-relaxed font-serif focus:outline-none focus:border-cyan-400">${escapeText(selectedPage.content || '')}</textarea>
-                  <div class="flex items-center justify-between">
-                    <span class="text-[11px] text-slate-400">Enquanto estiver em Rascunho, ninguém além de você consegue ver.</span>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition">
-                      Salvar Página na Nuvem
-                    </button>
-                  </div>
-                </form>
-              `
-                : `
-                <div class="h-72 flex flex-col items-center justify-center text-center text-slate-400 space-y-2">
-                  <p class="text-sm font-semibold text-slate-200">Selecione ou crie uma página na pasta do capítulo</p>
-                  <p class="text-xs max-w-sm">Tudo o que você salvar aqui fica sincronizado na nuvem para continuar de qualquer aparelho.</p>
-                </div>
-              `
-            }
-          </div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          ${renderStudioSidebar()}
+          <section class="lg:col-span-8 rounded-2xl bg-slate-900/75 border border-white/10 p-5 min-h-[460px]">
+            ${rightPanel}
+          </section>
         </div>
       </div>
-      ${renderPublishTermsModal()}
-    `;
-  }
-
-  function renderReader() {
-    const currentChapter = readerChapters[readerChapterIdx];
-    const currentPage = readerPages[readerPageIdx];
-    const qualSummary = formatAuthorBadge(readingBook);
-    const surfaceCls = highContrast ? 'bg-black text-amber-100 border-amber-400' : 'bg-slate-950/90 text-slate-100 border-slate-800';
-
-    return `
-      <div class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border border-slate-800 bg-slate-900/80">
-          <div class="flex items-center gap-3">
-            <button type="button" id="reader-back-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">← Biblioteca Viva</button>
-            <div class="space-y-0.5">
-              <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-base font-bold text-white">${escapeText(readingBook.title)}</h2>
-                ${renderEditorialSeal(readingBook)}
-              </div>
-              ${readingBook.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(readingBook.subtitle)}</p>` : ''}
-              <p class="text-[11px] text-slate-400">
-                Por ${escapeText(readingBook.author)}${qualSummary ? ` • ${escapeText(qualSummary)}` : ''}
-              </p>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <button type="button" id="font-dec-btn" class="px-2.5 py-1 rounded bg-slate-800 text-xs text-white">A-</button>
-            <button type="button" id="font-inc-btn" class="px-2.5 py-1 rounded bg-slate-800 text-xs text-white">A+</button>
-            <button type="button" id="contrast-btn" class="px-2.5 py-1 rounded bg-slate-800 text-xs text-white">Contraste</button>
-            <button type="button" id="speak-btn" class="px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-400/40 text-xs text-cyan-200">Ouvir</button>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <aside class="lg:col-span-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-4 space-y-2">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-300">Capítulos</h3>
-            ${
-              readerChapters.length
-                ? readerChapters
-                    .map(
-                      (ch, i) => `
-                  <button type="button" data-reader-ch="${i}" class="w-full text-left px-3 py-2 rounded-lg text-xs transition ${
-                    i === readerChapterIdx ? 'bg-cyan-500/20 text-cyan-200 font-semibold' : 'text-slate-300 hover:bg-slate-800'
-                  }">
-                    Cap. ${ch.chapter_number}: ${escapeText(ch.title)}
-                  </button>`
-                    )
-                    .join('')
-                : `<p class="text-xs text-slate-400">Esta obra ainda não possui capítulos.</p>`
-            }
-          </aside>
-
-          <article class="lg:col-span-9 rounded-2xl border p-6 space-y-4 ${surfaceCls}">
-            ${
-              currentPage
-                ? `
-                <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-                  <h3 class="text-sm font-bold text-cyan-300">${escapeText(currentChapter?.title || '')} — ${escapeText(currentPage.title || `Página ${currentPage.page_number}`)}</h3>
-                  <span class="text-xs text-slate-400">Página ${readerPageIdx + 1} de ${readerPages.length}</span>
-                </div>
-                <div class="font-serif whitespace-pre-line leading-relaxed" style="font-size: ${fontSize}px">${escapeText(currentPage.content || '(Página em branco)')}</div>
-                <div class="pt-4 border-t border-slate-800 flex justify-between">
-                  <button type="button" id="prev-page-btn" ${readerPageIdx === 0 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg bg-slate-800 disabled:opacity-40 text-xs text-white">← Página anterior</button>
-                  <button type="button" id="next-page-btn" ${readerPageIdx >= readerPages.length - 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg bg-cyan-500 disabled:opacity-40 text-xs font-bold text-slate-950">Próxima página →</button>
-                </div>
-              `
-                : `<p class="text-sm text-slate-400">Nenhuma página publicada neste capítulo ainda.</p>`
-            }
-          </article>
-        </div>
-      </div>
+      ${renderTermsModal()}
     `;
   }
 
   function render() {
-    const user = store.getState().user;
-
-    if (!user) {
-      container.innerHTML = `
-        <section class="p-8 rounded-2xl border border-cyan-500/30 bg-slate-900/75 text-center space-y-2">
-          <h1 class="text-xl font-bold text-white">Mundo Editorial</h1>
-          <p class="text-sm text-slate-400">Entre na sua conta para acessar a Biblioteca Viva e o Estúdio do Autor na nuvem.</p>
-        </section>
-      `;
-      return;
-    }
-
-    if (selectedBook) {
-      container.innerHTML = renderStudioEditor();
-      return;
-    }
-
-    if (readingBook) {
-      container.innerHTML = renderReader();
-      return;
-    }
-
-    const filteredPublished = publishedBooks.filter((b) => {
-      if (!searchQuery) return true;
-      const q = searchQuery.toLowerCase();
-      return (
-        b.title.toLowerCase().includes(q) ||
-        (b.subtitle || '').toLowerCase().includes(q) ||
-        b.author.toLowerCase().includes(q) ||
-        (b.category || '').toLowerCase().includes(q)
-      );
-    });
-
-    const studioTabHtml = `
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <form id="create-book-form" class="lg:col-span-4 p-5 rounded-2xl border border-slate-800 bg-slate-900/80 space-y-3 h-fit">
-          <h2 class="text-sm font-bold text-white">Criar Novo Livro</h2>
-          <input id="book-title-input" type="text" required placeholder="Título do livro" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
-          <input id="book-subtitle-input" type="text" placeholder="Subtítulo (opcional)" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
-
-          <div class="space-y-1">
-            <label for="book-cat-input" class="text-[11px] text-slate-400">Área / Categoria</label>
-            <select id="book-cat-input" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-cyan-400">
-              ${CATEGORY_RULES.map((c) => `<option value="${escapeText(c.name)}">${escapeText(c.name)}</option>`).join('')}
-            </select>
-          </div>
-
-          <p id="endorsement-rule-hint" class="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] text-emerald-200"></p>
-
-          <div id="author-qualification-box" class="hidden space-y-2.5 pt-1 border-t border-slate-800">
-            <div class="space-y-1">
-              <label for="book-study-status" class="text-[11px] text-slate-300 font-semibold">Formação na área</label>
-              <select id="book-study-status" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400">
-                <option value="">Selecione sua situação...</option>
-                <option value="cursando">Em andamento (Cursando)</option>
-                <option value="formado">Formado (Concluído)</option>
-              </select>
-            </div>
-
-            <div id="study-detail-box" class="hidden space-y-2">
-              <div class="space-y-1">
-                <label id="book-qual-label" for="book-qual-input" class="text-[11px] text-slate-400">Nível</label>
-                <select id="book-qual-input" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"></select>
-              </div>
-              <input id="book-course-input" type="text" placeholder="Curso / Especialização" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
-              <input id="book-inst-input" type="text" placeholder="Instituição de ensino" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
-              <div id="book-registry-box" class="hidden">
-                <input id="book-registry-input" type="text" placeholder="Registro profissional ou acadêmico (opcional: CREA, CRM, OAB, Lattes)" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
-              </div>
-            </div>
-          </div>
-
-          <textarea id="book-synopsis-input" rows="3" placeholder="Sinopse ou objetivo da obra..." class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400"></textarea>
-
-          <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition">
-            Criar Livro na Nuvem
-          </button>
-        </form>
-
-        <div class="lg:col-span-8 space-y-3">
-          <h2 class="text-sm font-bold text-white">Meus Livros no Estúdio (${myBooks.length})</h2>
-          ${
-            loading
-              ? `<p class="text-sm text-slate-400">Carregando seus livros...</p>`
-              : myBooks.length === 0
-              ? `<div class="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 text-sm text-slate-400">Você ainda não criou nenhum livro. Comece criando sua obra ao lado.</div>`
-              : myBooks
-                  .map((b) => {
-                    const badge = STATUS_BADGE[b.status] || STATUS_BADGE.draft;
-                    const qualSummary = formatAuthorBadge(b);
-                    return `
-                      <article class="p-4 rounded-2xl border border-slate-800 bg-slate-900/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div class="space-y-1">
-                          <div class="flex flex-wrap items-center gap-2">
-                            <h3 class="text-sm font-bold text-white">${escapeText(b.title)}</h3>
-                            <span class="px-2 py-0.5 rounded-full text-[11px] border ${badge.cls}">${badge.label}</span>
-                            ${b.status === 'published' ? renderEditorialSeal(b) : ''}
-                          </div>
-                          ${b.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(b.subtitle)}</p>` : ''}
-                          <p class="text-xs text-slate-400">
-                            ${escapeText(b.category)}${qualSummary ? ` • ${escapeText(qualSummary)}` : ''}
-                          </p>
-                          ${b.synopsis ? `<p class="text-xs text-slate-300">${escapeText(b.synopsis)}</p>` : ''}
-                        </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                          <button type="button" data-open-studio="${b.id}" class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition">Abrir Estúdio</button>
-                          <button type="button" data-del-book="${b.id}" class="px-2.5 py-2 rounded-xl text-xs text-rose-400 hover:bg-rose-500/10 transition">Excluir</button>
-                        </div>
-                      </article>
-                    `;
-                  })
-                  .join('')
-          }
-        </div>
-      </div>
-    `;
-
-    const libraryTabHtml = `
-      <div class="space-y-4">
-        <input id="library-search-input" type="search" value="${escapeText(searchQuery)}" placeholder="Buscar livro publicado por título, subtítulo, autor ou área..." class="w-full max-w-md rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          ${
-            filteredPublished.length === 0
-              ? `<div class="col-span-full p-6 rounded-2xl border border-slate-800 bg-slate-900/50 text-sm text-slate-400">Nenhum livro publicado ainda. Publique uma obra no Estúdio do Autor para vê-la aqui!</div>`
-              : filteredPublished
-                  .map((b) => {
-                    const qualSummary = formatAuthorBadge(b);
-                    return `
-                      <article class="p-4 rounded-2xl border ${b.is_featured ? 'border-amber-400/50 bg-amber-500/5' : 'border-slate-800 bg-slate-900/75'} flex flex-col justify-between gap-3">
-                        <div class="space-y-1.5">
-                          <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-semibold">${escapeText(b.category)}</span>
-                          <div>${renderEditorialSeal(b)}</div>
-                          <h3 class="text-base font-bold text-white pt-0.5">${escapeText(b.title)}</h3>
-                          ${b.subtitle ? `<p class="text-xs text-cyan-200/90">${escapeText(b.subtitle)}</p>` : ''}
-                          <p class="text-xs text-slate-400">Por ${escapeText(b.author)}${qualSummary ? ` • ${escapeText(qualSummary)}` : ''}</p>
-                          ${b.synopsis ? `<p class="text-xs text-slate-300 line-clamp-3">${escapeText(b.synopsis)}</p>` : ''}
-                        </div>
-                        <button type="button" data-open-reader="${b.id}" class="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-bold transition">
-                          Ler Obra →
-                        </button>
-                      </article>
-                    `;
-                  })
-                  .join('')
-          }
-        </div>
-      </div>
-    `;
-
-    container.innerHTML = `
-      <section class="space-y-5">
-        <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+    stageElement.innerHTML = `
+      <div class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        <header class="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span class="text-xs uppercase tracking-wider text-cyan-400 font-semibold">Mundo Editorial</span>
-            <h1 class="text-2xl font-bold text-white mt-0.5">Biblioteca Viva & Estúdio do Autor</h1>
-            <p class="text-sm text-slate-400">Escreva por pastas de capítulos na nuvem com selos transparentes e curadoria por endosso.</p>
+            <h1 class="text-2xl font-bold text-white">Mundo Editorial</h1>
+            <p class="text-xs text-slate-400">Biblioteca Viva e Estúdio do Autor conectados em tempo real.</p>
           </div>
-          <div class="flex gap-2">
-            <button type="button" data-tab="studio" class="px-4 py-2 rounded-xl text-xs font-bold border transition ${
-              activeTab === 'studio' ? 'bg-cyan-500 text-slate-950 border-cyan-400' : 'bg-slate-900 text-slate-300 border-slate-700'
-            }">Estúdio do Autor</button>
-            <button type="button" data-tab="library" class="px-4 py-2 rounded-xl text-xs font-bold border transition ${
-              activeTab === 'library' ? 'bg-cyan-500 text-slate-950 border-cyan-400' : 'bg-slate-900 text-slate-300 border-slate-700'
-            }">Biblioteca Viva (${publishedBooks.length})</button>
-          </div>
+
+          ${
+            !state.readerMode
+              ? `<div class="inline-flex rounded-xl bg-slate-900/80 border border-white/10 p-1">
+                   <button data-action="switch-tab" data-tab="biblioteca" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
+                     state.tab === 'biblioteca' ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                   }">Biblioteca Viva</button>
+                   <button data-action="switch-tab" data-tab="estudio" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
+                     state.tab === 'estudio' ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                   }">Estúdio do Autor</button>
+                 </div>`
+              : ''
+          }
         </header>
 
-        ${activeTab === 'studio' ? studioTabHtml : libraryTabHtml}
-      </section>
+        ${
+          state.readerMode
+            ? renderReaderView()
+            : state.tab === 'biblioteca'
+            ? renderBibliotecaView()
+            : state.activeBook
+            ? renderActiveStudioBook()
+            : renderStudioBookList()
+        }
+      </div>
     `;
-
-    if (activeTab === 'studio') syncCategoryFormUI();
   }
 
-  container.addEventListener(
-    'change',
-    (event) => {
-      if (event.target.id === 'book-cat-input') syncCategoryFormUI();
-      if (event.target.id === 'book-study-status') syncStudyStatusUI();
-    },
-    { signal }
-  );
-
-  container.addEventListener(
-    'input',
-    (event) => {
-      if (event.target.id === 'library-search-input') {
-        searchQuery = event.target.value;
-        render();
-      }
-    },
-    { signal }
-  );
-
-  container.addEventListener(
+  stageElement.addEventListener(
     'click',
-    async (event) => {
-      const tabBtn = event.target.closest('[data-tab]');
-      if (tabBtn) {
-        activeTab = tabBtn.dataset.tab;
+    async (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+
+      if (action === 'switch-tab') {
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        state.tab = btn.dataset.tab;
+        if (state.tab === 'biblioteca') await loadBiblioteca();
+        else await loadMyBooks();
+        return;
+      }
+
+      if (action === 'read-published') {
+        const book = state.publishedBooks.find((b) => b.id === btn.dataset.bookId);
+        if (book) await openReader(book, false);
+        return;
+      }
+
+      if (action === 'close-reader') {
+        state.readerMode = null;
         render();
         return;
       }
 
-      if (event.target.id === 'studio-back-btn') {
-        selectedBook = null;
-        selectedPage = null;
-        showPublishModal = false;
-        await loadInitial();
-        return;
-      }
-
-      if (event.target.id === 'open-publish-modal-btn') {
-        showPublishModal = true;
-        render();
-        return;
-      }
-
-      if (event.target.id === 'cancel-publish-modal-btn') {
-        showPublishModal = false;
-        render();
-        return;
-      }
-
-      if (event.target.id === 'reader-back-btn') {
-        window.speechSynthesis?.cancel();
-        readingBook = null;
-        render();
-        return;
-      }
-
-      const openStudioBtn = event.target.closest('[data-open-studio]');
-      if (openStudioBtn) {
-        const book = myBooks.find((b) => b.id === openStudioBtn.dataset.openStudio);
-        if (book) await openStudioBook(book);
-        return;
-      }
-
-      const openReaderBtn = event.target.closest('[data-open-reader]');
-      if (openReaderBtn) {
-        const book = publishedBooks.find((b) => b.id === openReaderBtn.dataset.openReader);
-        if (book) await openReaderBook(book);
-        return;
-      }
-
-      const delBookBtn = event.target.closest('[data-del-book]');
-      if (delBookBtn) {
-        try {
-          await services.db.deleteBook(delBookBtn.dataset.delBook);
-          myBooks = myBooks.filter((b) => b.id !== delBookBtn.dataset.delBook);
-          showToast('Livro removido.', 'info');
+      if (action === 'reader-jump') {
+        const idx = Number(btn.dataset.index);
+        if (!Number.isNaN(idx) && state.readerMode) {
+          state.readerMode.currentIndex = idx;
           render();
-        } catch (err) {
-          showToast(err.message, 'error');
         }
         return;
       }
 
-      const toggleChBtn = event.target.closest('[data-toggle-chapter]');
-      if (toggleChBtn) {
-        await toggleChapterFolder(toggleChBtn.dataset.toggleChapter);
+      if (action === 'reader-prev' && state.readerMode) {
+        state.readerMode.currentIndex = Math.max(-1, state.readerMode.currentIndex - 1);
+        render();
         return;
       }
 
-      const addPageBtn = event.target.closest('[data-add-page]');
-      if (addPageBtn) {
-        const chId = addPageBtn.dataset.addPage;
-        const currentPages = pagesByChapter[chId] || [];
-        const nextNum = currentPages.length ? Math.max(...currentPages.map((p) => p.page_number)) + 1 : 1;
+      if (action === 'reader-next' && state.readerMode) {
+        state.readerMode.currentIndex = Math.min(
+          state.readerMode.flatPages.length - 1,
+          state.readerMode.currentIndex + 1
+        );
+        render();
+        return;
+      }
+
+      if (action === 'toggle-create-form') {
+        state.showCreateForm = !state.showCreateForm;
+        render();
+        return;
+      }
+
+      if (action === 'open-studio-book') {
+        const book = state.myBooks.find((b) => b.id === btn.dataset.bookId);
+        if (book) await openBookInStudio(book);
+        return;
+      }
+
+      if (action === 'delete-book') {
+        const book = state.myBooks.find((b) => b.id === btn.dataset.bookId);
+        if (!book) return;
+        if (!window.confirm(`Excluir o livro "${book.title}" e todas as suas páginas?`)) return;
         try {
-          const created = await services.db.createPage({
-            chapterId: chId,
-            pageNumber: nextNum,
-            title: `Página ${nextNum}`,
-            content: '',
+          await db.deleteBook(book.id);
+          showToast('Livro excluído.', 'success');
+          await loadMyBooks();
+        } catch (err) {
+          showToast(err.message || 'Erro ao excluir livro.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'back-to-my-books') {
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        state.activeBook = null;
+        await loadMyBooks();
+        return;
+      }
+
+      if (action === 'show-overview') {
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        state.studioView = 'overview';
+        render();
+        return;
+      }
+
+      if (action === 'show-edit-book') {
+        state.studioView = 'editBook';
+        render();
+        return;
+      }
+
+      if (action === 'show-references') {
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        state.studioView = 'references';
+        render();
+        return;
+      }
+
+      if (action === 'preview-book' && state.activeBook) {
+        await openReader(state.activeBook, true);
+        return;
+      }
+
+      if (action === 'set-cover-theme' && state.activeBook) {
+        const theme = btn.dataset.theme;
+        try {
+          state.activeBook = await db.updateBook(state.activeBook.id, {
+            cover_theme: theme,
+            cover_url: null,
           });
-          pagesByChapter[chId] = [...currentPages, created];
-          selectedPage = created;
-          showToast(`Página ${nextNum} criada na nuvem!`, 'success');
+          showToast('Tema da capa atualizado.', 'success');
           render();
         } catch (err) {
-          showToast(err.message, 'error');
+          showToast(err.message || 'Erro ao atualizar tema da capa.', 'error');
         }
         return;
       }
 
-      const selPageBtn = event.target.closest('[data-select-page]');
-      if (selPageBtn) {
-        const chPages = pagesByChapter[selPageBtn.dataset.chapterId] || [];
-        selectedPage = chPages.find((p) => p.id === selPageBtn.dataset.selectPage) || null;
-        render();
-        return;
-      }
-
-      const delPageBtn = event.target.closest('[data-del-page]');
-      if (delPageBtn) {
-        const chId = delPageBtn.dataset.chapterId;
-        const pgId = delPageBtn.dataset.delPage;
+      if (action === 'remove-cover' && state.activeBook) {
         try {
-          await services.db.deletePage(pgId);
-          pagesByChapter[chId] = (pagesByChapter[chId] || []).filter((p) => p.id !== pgId);
-          if (selectedPage?.id === pgId) selectedPage = null;
-          showToast('Página removida.', 'info');
+          state.activeBook = await db.removeBookCover(state.activeBook.id);
+          showToast('Capa automática restaurada.', 'success');
           render();
         } catch (err) {
-          showToast(err.message, 'error');
+          showToast(err.message || 'Erro ao remover capa.', 'error');
         }
         return;
       }
 
-      const delChBtn = event.target.closest('[data-del-chapter]');
-      if (delChBtn) {
-        const chId = delChBtn.dataset.delChapter;
+      if (action === 'create-fixed-section') {
+        const sec = btn.dataset.section;
+        if (sec === 'preface') {
+          await createSectionWithFirstPage({
+            sectionType: 'preface',
+            title: 'Dedicatória / Prefácio',
+            chapterNumber: -1,
+          });
+        } else if (sec === 'introduction') {
+          await createSectionWithFirstPage({
+            sectionType: 'introduction',
+            title: 'Introdução',
+            chapterNumber: 0,
+          });
+        } else if (sec === 'conclusion') {
+          await createSectionWithFirstPage({
+            sectionType: 'conclusion',
+            title: 'Conclusão',
+            chapterNumber: 9999,
+          });
+        }
+        return;
+      }
+
+      if (action === 'quick-create-chapter-1') {
+        await createSectionWithFirstPage({
+          sectionType: 'chapter',
+          title: 'Capítulo 1',
+          chapterNumber: 1,
+        });
+        return;
+      }
+
+      if (action === 'select-page') {
+        const chId = btn.dataset.chapterId;
+        const pgId = btn.dataset.pageId;
+        if (chId && pgId) {
+          await openPageInEditor(chId, pgId);
+        } else if (chId) {
+          const page1 = await db.createPage({ chapterId: chId, pageNumber: 1, content: '' });
+          await refreshActiveStructure();
+          await openPageInEditor(chId, page1.id);
+        }
+        return;
+      }
+
+      if (action === 'add-page') {
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        const chId = btn.dataset.chapterId;
+        const ch = state.structure.chapters.find((c) => c.id === chId);
+        const nextNum = ch ? ch.pages.length + 1 : 1;
         try {
-          await services.db.deleteChapter(chId);
-          chapters = chapters.filter((c) => c.id !== chId);
-          delete pagesByChapter[chId];
-          if (expandedChapterId === chId) {
-            expandedChapterId = null;
-            selectedPage = null;
+          const newPg = await db.createPage({ chapterId: chId, pageNumber: nextNum, content: '' });
+          await refreshActiveStructure();
+          await openPageInEditor(chId, newPg.id);
+        } catch (err) {
+          showToast(err.message || 'Erro ao criar página.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'rename-chapter') {
+        const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
+        if (!ch) return;
+        const newTitle = window.prompt('Novo título da seção:', ch.title);
+        if (!newTitle || !newTitle.trim()) return;
+        try {
+          await db.updateChapter(ch.id, { title: newTitle.trim() });
+          await refreshActiveStructure();
+          render();
+          showToast('Título atualizado.', 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao renomear seção.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'delete-chapter') {
+        const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
+        if (!ch) return;
+        if (!window.confirm(`Excluir "${ch.title}" e todas as páginas dela?`)) return;
+        try {
+          await db.deleteChapter(ch.id);
+          if (state.activeChapterId === ch.id) {
+            state.activeChapterId = null;
+            state.activePageId = null;
+            state.isDirty = false;
+            state.studioView = 'overview';
           }
-          showToast('Capítulo removido.', 'info');
+          await refreshActiveStructure();
+          render();
+          showToast('Seção excluída.', 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao excluir seção.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'toggle-chapter-finished') {
+        const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
+        if (!ch) return;
+        await saveCurrentPageIfNeeded(true);
+        try {
+          await db.setChapterFinished(ch.id, !ch.is_finished);
+          await refreshActiveStructure();
+          render();
+          showToast(
+            !ch.is_finished ? `${sectionBadge(ch)} marcada como concluída ✓` : `${sectionBadge(ch)} reaberta para edição.`,
+            'success'
+          );
+        } catch (err) {
+          showToast(err.message || 'Erro ao atualizar status da seção.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'save-page') {
+        await saveCurrentPageIfNeeded(false);
+        render();
+        return;
+      }
+
+      if (action === 'prev-page') {
+        const ch = getActiveChapter();
+        if (!ch) return;
+        const idx = ch.pages.findIndex((p) => p.id === state.activePageId);
+        if (idx > 0) await openPageInEditor(ch.id, ch.pages[idx - 1].id);
+        return;
+      }
+
+      if (action === 'next-page') {
+        const ch = getActiveChapter();
+        if (!ch) return;
+        const idx = ch.pages.findIndex((p) => p.id === state.activePageId);
+        if (idx >= 0 && idx < ch.pages.length - 1) {
+          await openPageInEditor(ch.id, ch.pages[idx + 1].id);
+        }
+        return;
+      }
+
+      if (action === 'save-and-create-next-page') {
+        if (!state.editorContent.trim()) return;
+        const ch = getActiveChapter();
+        if (!ch) return;
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        try {
+          const nextNum = ch.pages.length + 1;
+          const newPg = await db.createPage({ chapterId: ch.id, pageNumber: nextNum, content: '' });
+          await refreshActiveStructure();
+          await openPageInEditor(ch.id, newPg.id);
+        } catch (err) {
+          showToast(err.message || 'Erro ao criar próxima página.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'delete-page') {
+        const ch = getActiveChapter();
+        if (!ch) return;
+        if (!window.confirm('Excluir esta página?')) return;
+        try {
+          await db.deletePage(btn.dataset.pageId);
+          state.isDirty = false;
+          await refreshActiveStructure();
+          const updatedCh = state.structure.chapters.find((c) => c.id === ch.id);
+          if (updatedCh && updatedCh.pages.length > 0) {
+            await openPageInEditor(ch.id, updatedCh.pages[0].id);
+          } else {
+            state.activePageId = null;
+            state.studioView = 'overview';
+            render();
+          }
+          showToast('Página excluída.', 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao excluir página.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'delete-reference') {
+        if (!window.confirm('Remover esta referência?')) return;
+        try {
+          await db.deleteBookReference(btn.dataset.refId);
+          await refreshActiveStructure();
+          render();
+          showToast('Referência removida.', 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao remover referência.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'share-progress-social' && state.activeBook && state.user) {
+        try {
+          await db.createPost({
+            authorId: state.user.id,
+            world: 'editorial',
+            content: `Estou escrevendo a obra "${state.activeBook.title}" (${state.activeBook.category}) no Estúdio do Autor do EloLume — já são ${state.structure.pages.length} página(s) criadas!`,
+          });
+          showToast('Progresso compartilhado no Mundo Social!', 'success');
+        } catch (err) {
+          showToast(err.message || 'Não foi possível compartilhar agora.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'open-publish' && state.activeBook) {
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+
+        const hasWrittenPage = state.structure.pages.some((p) => (p.content || '').trim().length > 0);
+        if (!hasWrittenPage) {
+          showToast('Escreva pelo menos uma página com conteúdo antes de publicar.', 'error');
+          return;
+        }
+
+        if (state.activeBook.requires_endorsement && state.structure.references.length < 1) {
+          state.studioView = 'references';
+          render();
+          showToast('Livros técnicos exigem pelo menos 1 fonte em Referências antes de publicar.', 'error');
+          return;
+        }
+
+        state.showTermsModal = true;
+        render();
+        return;
+      }
+
+      if (action === 'close-terms') {
+        state.showTermsModal = false;
+        render();
+        return;
+      }
+    },
+    { signal }
+  );
+
+  stageElement.addEventListener(
+    'input',
+    (e) => {
+      if (e.target.id === 'page-editor-textarea') {
+        state.editorContent = e.target.value;
+        state.isDirty = true;
+        updateSaveIndicator();
+        return;
+      }
+      if (e.target.id === 'bib-search') {
+        state.searchQuery = e.target.value;
+        loadBiblioteca();
+      }
+    },
+    { signal }
+  );
+
+  stageElement.addEventListener(
+    'change',
+    async (e) => {
+      if (e.target.id === 'bib-category') {
+        state.filterCategory = e.target.value;
+        await loadBiblioteca();
+        return;
+      }
+      if (e.target.id === 'create-book-category') {
+        state.createCategory = e.target.value;
+        render();
+        return;
+      }
+      if (e.target.id === 'create-study-status') {
+        state.createStudyStatus = e.target.value;
+        render();
+        return;
+      }
+      if (e.target.id === 'input-cover-upload' && state.activeBook && state.user) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          showToast('Enviando imagem da capa...', 'info');
+          const url = await db.uploadBookCover(state.user.id, state.activeBook.id, file);
+          state.activeBook = { ...state.activeBook, cover_url: url };
+          showToast('Capa atualizada com sucesso!', 'success');
           render();
         } catch (err) {
-          showToast(err.message, 'error');
-        }
-        return;
-      }
-
-      const statusBtn = event.target.closest('[data-set-status]');
-      if (statusBtn && selectedBook) {
-        try {
-          const updated = await services.db.updateBookStatus(selectedBook.id, statusBtn.dataset.setStatus);
-          selectedBook = updated;
-          showToast('Livro voltou para Rascunho privado.', 'info');
-          render();
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
-        return;
-      }
-
-      const readerChBtn = event.target.closest('[data-reader-ch]');
-      if (readerChBtn) {
-        readerChapterIdx = Number(readerChBtn.dataset.readerCh);
-        readerPageIdx = 0;
-        try {
-          readerPages = await services.db.listChapterPages(readerChapters[readerChapterIdx].id);
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
-        render();
-        return;
-      }
-
-      if (event.target.id === 'prev-page-btn' && readerPageIdx > 0) {
-        readerPageIdx -= 1;
-        render();
-      } else if (event.target.id === 'next-page-btn' && readerPageIdx < readerPages.length - 1) {
-        readerPageIdx += 1;
-        render();
-      } else if (event.target.id === 'font-dec-btn') {
-        fontSize = Math.max(13, fontSize - 2);
-        render();
-      } else if (event.target.id === 'font-inc-btn') {
-        fontSize = Math.min(26, fontSize + 2);
-        render();
-      } else if (event.target.id === 'contrast-btn') {
-        highContrast = !highContrast;
-        render();
-      } else if (event.target.id === 'speak-btn') {
-        const text = readerPages[readerPageIdx]?.content;
-        if (text && window.speechSynthesis) {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(text);
-          utter.lang = 'pt-BR';
-          window.speechSynthesis.speak(utter);
+          showToast(err.message || 'Erro ao enviar capa.', 'error');
         }
       }
     },
     { signal }
   );
 
-  container.addEventListener(
+  stageElement.addEventListener(
     'submit',
-    async (event) => {
-      event.preventDefault();
-      const { user, profile } = store.getState();
-      if (!user) return;
+    async (e) => {
+      e.preventDefault();
 
-      if (event.target.id === 'create-book-form') {
-        const title = container.querySelector('#book-title-input').value.trim();
-        const subtitle = container.querySelector('#book-subtitle-input').value.trim();
-        const category = container.querySelector('#book-cat-input').value;
-        const synopsis = container.querySelector('#book-synopsis-input').value;
-        const rule = getCategoryRule(category);
-
-        let authorStudyStatus = null;
-        let authorQualification = '';
-        let authorCourse = '';
-        let authorInstitution = '';
-        let authorRegistry = '';
-
-        if (rule.requiresEndorsement) {
-          authorStudyStatus = container.querySelector('#book-study-status').value;
-          if (!authorStudyStatus) {
-            showToast('Selecione se você está cursando ou já é formado nesta área.', 'error');
-            return;
-          }
-          authorQualification = container.querySelector('#book-qual-input').value;
-          authorCourse = container.querySelector('#book-course-input').value.trim();
-          authorInstitution = container.querySelector('#book-inst-input').value.trim();
-          if (!authorCourse || !authorInstitution) {
-            showToast('Informe o curso e a instituição de ensino.', 'error');
-            return;
-          }
-          if (authorStudyStatus === 'formado') {
-            authorRegistry = container.querySelector('#book-registry-input').value.trim();
-          }
-        }
-
-        if (!title) return;
-
+      if (e.target.id === 'form-create-book') {
+        if (!state.user) return;
+        const fd = new FormData(e.target);
+        const category = fd.get('category');
+        const isTech = isTechnicalCategory(category);
         try {
-          const created = await services.db.createBook({
-            authorId: user.id,
-            title,
-            subtitle,
-            authorName: profile?.full_name || user.email,
-            authorStudyStatus,
-            authorQualification,
-            authorCourse,
-            authorInstitution,
-            authorRegistry,
+          const created = await db.createBook({
+            authorId: state.user.id,
+            title: fd.get('title'),
+            subtitle: fd.get('subtitle') || '',
+            synopsis: fd.get('synopsis') || '',
             category,
-            synopsis,
-            requiresEndorsement: rule.requiresEndorsement,
-            requiredEndorsements: rule.endorsements,
+            authorStudyStatus: isTech ? fd.get('author_study_status') : null,
+            authorQualification: isTech ? fd.get('author_qualification') : null,
+            authorCourse: isTech ? fd.get('author_course') : null,
+            authorInstitution: isTech ? fd.get('author_institution') : null,
+            authorRegistry: isTech ? fd.get('author_registry') : null,
+            requiresEndorsement: isTech,
+            requiredEndorsements: isTech ? 5 : 0,
           });
-          myBooks = [created, ...myBooks];
+          state.showCreateForm = false;
           showToast('Livro criado na nuvem!', 'success');
-          await openStudioBook(created);
+          await openBookInStudio(created);
         } catch (err) {
-          showToast(err.message, 'error');
+          showToast(err.message || 'Erro ao criar livro.', 'error');
         }
         return;
       }
 
-      if (event.target.id === 'publish-terms-form' && selectedBook) {
-        try {
-          const updated = await services.db.publishBookWithTerms(selectedBook.id, 'v1.0');
-          selectedBook = updated;
-          showPublishModal = false;
-          showToast('Termo assinado e livro publicado na Biblioteca Viva!', 'success');
-          render();
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
-        return;
-      }
-
-      if (event.target.id === 'new-chapter-form' && selectedBook) {
-        const input = container.querySelector('#new-chapter-title');
-        const title = input.value.trim();
+      if (e.target.id === 'form-add-chapter' && state.activeBook) {
+        const fd = new FormData(e.target);
+        const title = String(fd.get('chapter_title') || '').trim();
         if (!title) return;
-        const nextNum = chapters.length ? Math.max(...chapters.map((c) => c.chapter_number)) + 1 : 1;
+        const regularChapters = state.structure.chapters.filter(
+          (c) => c.section_type === 'chapter' && c.chapter_number >= 1 && c.chapter_number < 9999
+        );
+        const maxNum = regularChapters.reduce((m, c) => Math.max(m, c.chapter_number), 0);
+        await createSectionWithFirstPage({
+          sectionType: 'chapter',
+          title,
+          chapterNumber: maxNum + 1,
+        });
+        return;
+      }
 
+      if (e.target.id === 'form-edit-book' && state.activeBook) {
+        const fd = new FormData(e.target);
         try {
-          const created = await services.db.createChapter({
-            bookId: selectedBook.id,
-            chapterNumber: nextNum,
-            title,
+          state.activeBook = await db.updateBook(state.activeBook.id, {
+            title: String(fd.get('title') || '').trim(),
+            subtitle: String(fd.get('subtitle') || '').trim() || null,
+            synopsis: String(fd.get('synopsis') || '').trim() || null,
           });
-          chapters = [...chapters, created];
-          expandedChapterId = created.id;
-          pagesByChapter[created.id] = [];
-          showToast(`Pasta "Capítulo ${nextNum}" criada!`, 'success');
+          state.studioView = 'overview';
+          showToast('Dados do livro atualizados!', 'success');
           render();
         } catch (err) {
-          showToast(err.message, 'error');
+          showToast(err.message || 'Erro ao atualizar dados.', 'error');
         }
         return;
       }
 
-      if (event.target.id === 'page-editor-form' && selectedPage) {
-        const title = container.querySelector('#page-title-input').value;
-        const content = container.querySelector('#page-content-input').value;
+      if (e.target.id === 'form-add-reference' && state.activeBook) {
+        const fd = new FormData(e.target);
+        const title = String(fd.get('ref_title') || '').trim();
+        if (!title) return;
         try {
-          const saved = await services.db.savePage({ pageId: selectedPage.id, title, content });
-          selectedPage = saved;
-          const list = pagesByChapter[saved.chapter_id] || [];
-          pagesByChapter[saved.chapter_id] = list.map((p) => (p.id === saved.id ? saved : p));
-          showToast('Página salva na nuvem!', 'success');
+          await db.createBookReference({
+            bookId: state.activeBook.id,
+            title,
+            url: fd.get('ref_url'),
+            notes: fd.get('ref_notes'),
+            position: state.structure.references.length + 1,
+          });
+          await refreshActiveStructure();
+          render();
+          showToast('Referência adicionada!', 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao adicionar referência.', 'error');
+        }
+        return;
+      }
+
+      if (e.target.id === 'form-publish-terms' && state.activeBook) {
+        try {
+          state.activeBook = await db.publishBookWithTerms(state.activeBook.id, {
+            termsVersion: 'v1.0',
+          });
+          state.showTermsModal = false;
+          showToast('Livro publicado na Biblioteca Viva!', 'success');
           render();
         } catch (err) {
-          showToast(err.message, 'error');
+          showToast(err.message || 'Erro ao publicar livro.', 'error');
         }
       }
     },
     { signal }
   );
 
-  const unsubscribe = store.subscribe((state) => {
-    const uid = state.user?.id || null;
-    if (uid !== lastUserId) {
-      lastUserId = uid;
-      selectedBook = null;
-      readingBook = null;
-      showPublishModal = false;
-      loadInitial();
-    }
-  });
+  let unsubscribe = null;
+  if (typeof store?.subscribe === 'function') {
+    unsubscribe = store.subscribe(() => {
+      const prevId = state.user?.id;
+      syncUserFromStore();
+      if (state.user?.id !== prevId && state.tab === 'estudio') {
+        loadMyBooks();
+      }
+    });
+  }
 
-  loadInitial();
+  syncUserFromStore();
+  await loadBiblioteca();
 
-  return function unmount() {
-    window.speechSynthesis?.cancel();
+  return () => {
     controller.abort();
-    unsubscribe();
+    if (typeof unsubscribe === 'function') unsubscribe();
   };
 }
