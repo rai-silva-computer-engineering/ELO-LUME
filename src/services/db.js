@@ -7,6 +7,9 @@ function ensureClient() {
   return supabase;
 }
 
+const BOOK_FIELDS =
+  'id, author_id, title, subtitle, author, author_qualification, author_institution, category, synopsis, status, requires_endorsement, required_endorsements, endorsements_count, is_featured, published_at, updated_at, created_at';
+
 // --- Perfil ---
 export async function fetchMyProfile(userId) {
   if (!isSupabaseConfigured || !userId) return null;
@@ -99,8 +102,10 @@ export async function listPublishedBooks() {
   const client = ensureClient();
   const { data, error } = await client
     .from('books')
-    .select('id, author_id, title, author, category, synopsis, status, requires_endorsement, required_endorsements, published_at, created_at')
+    .select(BOOK_FIELDS)
     .eq('status', 'published')
+    .order('is_featured', { ascending: false })
+    .order('endorsements_count', { ascending: false })
     .order('published_at', { ascending: false });
   if (error) throw error;
   return data || [];
@@ -110,7 +115,7 @@ export async function listMyBooks(userId) {
   const client = ensureClient();
   const { data, error } = await client
     .from('books')
-    .select('id, author_id, title, author, category, synopsis, status, requires_endorsement, required_endorsements, published_at, updated_at')
+    .select(BOOK_FIELDS)
     .eq('author_id', userId)
     .order('updated_at', { ascending: false });
   if (error) throw error;
@@ -120,8 +125,11 @@ export async function listMyBooks(userId) {
 export async function createBook({
   authorId,
   title,
+  subtitle = '',
   authorName,
-  category = 'Geral',
+  authorQualification = '',
+  authorInstitution = '',
+  category = 'Geral / Ensaio Livre',
   synopsis = '',
   requiresEndorsement = false,
   requiredEndorsements = 0,
@@ -132,14 +140,17 @@ export async function createBook({
     .insert({
       author_id: authorId,
       title: title.trim(),
+      subtitle: subtitle.trim() || null,
       author: authorName.trim(),
-      category: category.trim() || 'Geral',
+      author_qualification: authorQualification.trim() || null,
+      author_institution: authorInstitution.trim() || null,
+      category: category.trim(),
       synopsis: synopsis.trim(),
       requires_endorsement: Boolean(requiresEndorsement),
       required_endorsements: requiresEndorsement ? Math.max(1, Number(requiredEndorsements || 5)) : 0,
       status: 'draft',
     })
-    .select('id, author_id, title, author, category, synopsis, status, requires_endorsement, required_endorsements, published_at, updated_at')
+    .select(BOOK_FIELDS)
     .single();
   if (error) throw error;
   return data;
@@ -151,7 +162,7 @@ export async function updateBookStatus(bookId, status) {
     .from('books')
     .update({ status })
     .eq('id', bookId)
-    .select('id, status, published_at, updated_at')
+    .select('id, status, is_featured, endorsements_count, published_at, updated_at')
     .single();
   if (error) throw error;
   return data;
@@ -178,11 +189,7 @@ export async function createChapter({ bookId, chapterNumber, title }) {
   const client = ensureClient();
   const { data, error } = await client
     .from('book_chapters')
-    .insert({
-      book_id: bookId,
-      chapter_number: chapterNumber,
-      title: title.trim(),
-    })
+    .insert({ book_id: bookId, chapter_number: chapterNumber, title: title.trim() })
     .select('id, book_id, chapter_number, title, updated_at')
     .single();
   if (error) throw error;
@@ -226,11 +233,7 @@ export async function savePage({ pageId, title, content }) {
   const client = ensureClient();
   const { data, error } = await client
     .from('chapter_pages')
-    .update({
-      title: title.trim(),
-      content,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ title: title.trim(), content, updated_at: new Date().toISOString() })
     .eq('id', pageId)
     .select('id, chapter_id, page_number, title, content, updated_at')
     .single();
