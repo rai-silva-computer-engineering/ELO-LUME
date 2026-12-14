@@ -1,42 +1,58 @@
 import { escapeText } from '../core/sanitize.js';
 import { showToast } from '../components/toast.js';
 
-const CATEGORIES = [
-  'Geral / Literatura',
-  'Engenharia',
-  'Ciência',
-  'Medicina',
-  'Direito',
-  'Tecnologia',
-  'Educação',
+const CATEGORY_RULES = [
+  { name: 'Literatura / Ficção', requiresEndorsement: false, endorsements: 0 },
+  { name: 'Biografia / Relato Pessoal', requiresEndorsement: false, endorsements: 0 },
+  { name: 'Geral / Ensaio Livre', requiresEndorsement: false, endorsements: 0 },
+  { name: 'Engenharia', requiresEndorsement: true, endorsements: 5 },
+  { name: 'Ciência', requiresEndorsement: true, endorsements: 5 },
+  { name: 'Teologia', requiresEndorsement: true, endorsements: 5 },
+  { name: 'Medicina', requiresEndorsement: true, endorsements: 5 },
+  { name: 'Direito', requiresEndorsement: true, endorsements: 5 },
+  { name: 'Tecnologia', requiresEndorsement: true, endorsements: 5 },
+  { name: 'Educação', requiresEndorsement: true, endorsements: 5 },
+];
+
+const QUALIFICATIONS = [
+  'Formação em andamento (Cursando)',
+  'Formado (Graduação)',
+  'Especialista / Pós-graduação',
+  'Mestre',
+  'Doutor (PhD)',
+  'Professor Universitário',
+  'Pesquisador',
+  'Experiência Prática na Área',
 ];
 
 const STATUS_BADGE = {
   draft: { label: 'Rascunho (Privado)', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/40' },
-  in_review: { label: 'Em Endosso', cls: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/40' },
+  in_review: { label: 'Em Avaliação', cls: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/40' },
   published: { label: 'Publicado', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40' },
   archived: { label: 'Arquivado', cls: 'bg-slate-700/60 text-slate-300 border-slate-600' },
 };
+
+function getCategoryRule(categoryName) {
+  return CATEGORY_RULES.find((c) => c.name === categoryName) || CATEGORY_RULES[0];
+}
 
 export function mount(container, { store, services }) {
   const controller = new AbortController();
   const { signal } = controller;
 
-  let activeTab = 'studio'; // 'library' | 'studio'
+  let activeTab = 'studio';
   let publishedBooks = [];
   let myBooks = [];
   let searchQuery = '';
   let loading = false;
   let lastUserId = store.getState().user?.id || null;
 
-  // Estado do Estúdio (Pastas -> Páginas)
   let selectedBook = null;
   let chapters = [];
   let pagesByChapter = {};
   let expandedChapterId = null;
   let selectedPage = null;
 
-  // Estado do Leitor (Biblioteca Viva)
   let readingBook = null;
   let readerChapters = [];
   let readerPages = [];
@@ -127,6 +143,24 @@ export function mount(container, { store, services }) {
     render();
   }
 
+  function syncCategoryFormUI() {
+    const select = container.querySelector('#book-cat-input');
+    const qualBox = container.querySelector('#author-qualification-box');
+    const ruleHint = container.querySelector('#endorsement-rule-hint');
+    if (!select || !qualBox || !ruleHint) return;
+
+    const rule = getCategoryRule(select.value);
+    if (rule.requiresEndorsement) {
+      qualBox.classList.remove('hidden');
+      ruleHint.className = 'p-2.5 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-[11px] text-indigo-200 leading-relaxed';
+      ruleHint.textContent = `Você pode publicar sua obra normalmente. Para ela ganhar Destaque e alcance ampliado na plataforma, conquiste ${rule.endorsements} endossos de especialistas da área — conhecimento não se compra, se conquista.`;
+    } else {
+      qualBox.classList.add('hidden');
+      ruleHint.className = 'p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] text-emerald-200 leading-relaxed';
+      ruleHint.textContent = 'Obra livre: não exige declaração de formação nem endosso. Publique quando terminar.';
+    }
+  }
+
   function renderStudioEditor() {
     const badge = STATUS_BADGE[selectedBook.status] || STATUS_BADGE.draft;
 
@@ -177,14 +211,10 @@ export function mount(container, { store, services }) {
           .join('')
       : `<p class="text-xs text-slate-400">Nenhum capítulo criado. Crie a pasta do Capítulo 1 abaixo.</p>`;
 
-    let publishActionBtn = '';
-    if (selectedBook.status === 'draft') {
-      publishActionBtn = selectedBook.requires_endorsement
-        ? `<button type="button" data-set-status="in_review" class="px-3.5 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition">Enviar para Endosso (${selectedBook.required_endorsements} especialistas)</button>`
+    const publishActionBtn =
+      selectedBook.status === 'published'
+        ? `<button type="button" data-set-status="draft" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold transition">Voltar para Rascunho</button>`
         : `<button type="button" data-set-status="published" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">Publicar Livro</button>`;
-    } else if (selectedBook.status === 'published' || selectedBook.status === 'in_review') {
-      publishActionBtn = `<button type="button" data-set-status="draft" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold transition">Voltar para Rascunho</button>`;
-    }
 
     const words = selectedPage?.content ? selectedPage.content.trim().split(/\s+/).filter(Boolean).length : 0;
 
@@ -195,10 +225,16 @@ export function mount(container, { store, services }) {
             <button type="button" id="studio-back-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">← Meus Livros</button>
             <div>
               <h2 class="text-base font-bold text-white">${escapeText(selectedBook.title)}</h2>
-              <p class="text-xs text-slate-400">${escapeText(selectedBook.category)} • Salvo na nuvem</p>
+              ${selectedBook.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(selectedBook.subtitle)}</p>` : ''}
+              <p class="text-[11px] text-slate-400 mt-0.5">
+                ${escapeText(selectedBook.category)}
+                ${selectedBook.author_qualification ? `• ${escapeText(selectedBook.author_qualification)}` : ''}
+                ${selectedBook.requires_endorsement ? `• Endossos: ${Number(selectedBook.endorsements_count || 0)}/${selectedBook.required_endorsements}` : ''}
+              </p>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            ${selectedBook.is_featured ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-400/20 border border-amber-300/50 text-amber-200">★ Em Destaque</span>` : ''}
             <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${badge.cls}">${badge.label}</span>
             ${publishActionBtn}
           </div>
@@ -228,7 +264,7 @@ export function mount(container, { store, services }) {
                   </div>
                   <textarea id="page-content-input" rows="14" placeholder="Escreva o conteúdo desta página aqui..." class="w-full rounded-xl bg-slate-950 border border-slate-700 p-4 text-sm text-slate-100 leading-relaxed font-serif focus:outline-none focus:border-cyan-400">${escapeText(selectedPage.content || '')}</textarea>
                   <div class="flex items-center justify-between">
-                    <span class="text-[11px] text-slate-400">Visível apenas para você enquanto estiver em Rascunho.</span>
+                    <span class="text-[11px] text-slate-400">Enquanto estiver em Rascunho, ninguém além de você consegue ver.</span>
                     <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition">
                       Salvar Página na Nuvem
                     </button>
@@ -259,8 +295,16 @@ export function mount(container, { store, services }) {
           <div class="flex items-center gap-3">
             <button type="button" id="reader-back-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">← Biblioteca Viva</button>
             <div>
-              <h2 class="text-base font-bold text-white">${escapeText(readingBook.title)}</h2>
-              <p class="text-xs text-slate-400">Por ${escapeText(readingBook.author)} • ${escapeText(readingBook.category)}</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-base font-bold text-white">${escapeText(readingBook.title)}</h2>
+                ${readingBook.is_featured ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 border border-amber-300/50 text-amber-200">★ Obra Endossada</span>` : ''}
+              </div>
+              ${readingBook.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(readingBook.subtitle)}</p>` : ''}
+              <p class="text-[11px] text-slate-400">
+                Por ${escapeText(readingBook.author)}
+                ${readingBook.author_qualification ? ` • ${escapeText(readingBook.author_qualification)}` : ''}
+                ${readingBook.author_institution ? ` (${escapeText(readingBook.author_institution)})` : ''}
+              </p>
             </div>
           </div>
           <div class="flex items-center gap-2">
@@ -340,6 +384,7 @@ export function mount(container, { store, services }) {
       const q = searchQuery.toLowerCase();
       return (
         b.title.toLowerCase().includes(q) ||
+        (b.subtitle || '').toLowerCase().includes(q) ||
         b.author.toLowerCase().includes(q) ||
         (b.category || '').toLowerCase().includes(q)
       );
@@ -348,20 +393,31 @@ export function mount(container, { store, services }) {
     const studioTabHtml = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <form id="create-book-form" class="lg:col-span-4 p-5 rounded-2xl border border-slate-800 bg-slate-900/80 space-y-3 h-fit">
-          <h2 class="text-sm font-bold text-white">Criar Novo Livro (Rascunho Privado)</h2>
+          <h2 class="text-sm font-bold text-white">Criar Novo Livro</h2>
           <input id="book-title-input" type="text" required placeholder="Título do livro" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
-          <select id="book-cat-input" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-cyan-400">
-            ${CATEGORIES.map((c) => `<option value="${escapeText(c)}">${escapeText(c)}</option>`).join('')}
-          </select>
-          <textarea id="book-synopsis-input" rows="3" placeholder="Sinopse ou objetivo da obra..." class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400"></textarea>
-          <label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
-            <input id="book-endorse-check" type="checkbox" class="mt-0.5 rounded border-slate-600" />
-            <span>Obra técnica/científica (exige endosso de especialistas para publicar)</span>
-          </label>
-          <div class="flex items-center justify-between text-xs text-slate-400">
-            <label for="book-endorse-count">Endossos necessários:</label>
-            <input id="book-endorse-count" type="number" min="1" max="20" value="5" class="w-16 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-center text-white" />
+          <input id="book-subtitle-input" type="text" placeholder="Subtítulo (opcional)" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
+
+          <div class="space-y-1">
+            <label for="book-cat-input" class="text-[11px] text-slate-400">Área / Categoria</label>
+            <select id="book-cat-input" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-cyan-400">
+              ${CATEGORY_RULES.map((c) => `<option value="${escapeText(c.name)}">${escapeText(c.name)}</option>`).join('')}
+            </select>
           </div>
+
+          <p id="endorsement-rule-hint" class="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] text-emerald-200"></p>
+
+          <div id="author-qualification-box" class="hidden space-y-2 pt-1">
+            <div class="space-y-1">
+              <label for="book-qual-input" class="text-[11px] text-slate-400">Instrução / Formação nesta área</label>
+              <select id="book-qual-input" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400">
+                ${QUALIFICATIONS.map((q) => `<option value="${escapeText(q)}">${escapeText(q)}</option>`).join('')}
+              </select>
+            </div>
+            <input id="book-inst-input" type="text" placeholder="Curso, Instituição ou Registro (ex.: Eng. Computação)" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
+          </div>
+
+          <textarea id="book-synopsis-input" rows="3" placeholder="Sinopse ou objetivo da obra..." class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400"></textarea>
+
           <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition">
             Criar Livro na Nuvem
           </button>
@@ -373,7 +429,7 @@ export function mount(container, { store, services }) {
             loading
               ? `<p class="text-sm text-slate-400">Carregando seus livros...</p>`
               : myBooks.length === 0
-              ? `<div class="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 text-sm text-slate-400">Você ainda não criou nenhum livro. Comece criando seu primeiro rascunho ao lado.</div>`
+              ? `<div class="p-6 rounded-2xl border border-slate-800 bg-slate-900/50 text-sm text-slate-400">Você ainda não criou nenhum livro. Comece criando sua obra ao lado.</div>`
               : myBooks
                   .map((b) => {
                     const badge = STATUS_BADGE[b.status] || STATUS_BADGE.draft;
@@ -383,8 +439,14 @@ export function mount(container, { store, services }) {
                           <div class="flex flex-wrap items-center gap-2">
                             <h3 class="text-sm font-bold text-white">${escapeText(b.title)}</h3>
                             <span class="px-2 py-0.5 rounded-full text-[11px] border ${badge.cls}">${badge.label}</span>
+                            ${b.is_featured ? `<span class="px-2 py-0.5 rounded-full text-[11px] bg-amber-400/20 border border-amber-300/50 text-amber-200 font-semibold">★ Em Destaque</span>` : ''}
                           </div>
-                          <p class="text-xs text-slate-400">${escapeText(b.category)} ${b.requires_endorsement ? `• Meta: ${b.required_endorsements} endossos` : '• Publicação livre'}</p>
+                          ${b.subtitle ? `<p class="text-xs text-cyan-300">${escapeText(b.subtitle)}</p>` : ''}
+                          <p class="text-xs text-slate-400">
+                            ${escapeText(b.category)}
+                            ${b.author_qualification ? `• ${escapeText(b.author_qualification)}` : ''}
+                            ${b.requires_endorsement ? `• Endossos: ${Number(b.endorsements_count || 0)}/${b.required_endorsements}` : '• Obra livre'}
+                          </p>
                           ${b.synopsis ? `<p class="text-xs text-slate-300">${escapeText(b.synopsis)}</p>` : ''}
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
@@ -402,7 +464,7 @@ export function mount(container, { store, services }) {
 
     const libraryTabHtml = `
       <div class="space-y-4">
-        <input id="library-search-input" type="search" value="${escapeText(searchQuery)}" placeholder="Buscar livro publicado por título, autor ou área..." class="w-full max-w-md rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
+        <input id="library-search-input" type="search" value="${escapeText(searchQuery)}" placeholder="Buscar livro publicado por título, subtítulo, autor ou área..." class="w-full max-w-md rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           ${
             filteredPublished.length === 0
@@ -410,11 +472,21 @@ export function mount(container, { store, services }) {
               : filteredPublished
                   .map(
                     (b) => `
-                <article class="p-4 rounded-2xl border border-slate-800 bg-slate-900/75 flex flex-col justify-between gap-3">
+                <article class="p-4 rounded-2xl border ${b.is_featured ? 'border-amber-400/50 bg-amber-500/5' : 'border-slate-800 bg-slate-900/75'} flex flex-col justify-between gap-3">
                   <div class="space-y-1.5">
-                    <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-semibold">${escapeText(b.category)}</span>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-semibold">${escapeText(b.category)}</span>
+                      ${
+                        b.is_featured
+                          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 border border-amber-300/50 text-amber-200">★ Endossado</span>`
+                          : b.requires_endorsement
+                          ? `<span class="text-[10px] text-slate-400">${Number(b.endorsements_count || 0)}/${b.required_endorsements} endossos</span>`
+                          : ''
+                      }
+                    </div>
                     <h3 class="text-base font-bold text-white">${escapeText(b.title)}</h3>
-                    <p class="text-xs text-slate-400">Por ${escapeText(b.author)}</p>
+                    ${b.subtitle ? `<p class="text-xs text-cyan-200/90">${escapeText(b.subtitle)}</p>` : ''}
+                    <p class="text-xs text-slate-400">Por ${escapeText(b.author)}${b.author_qualification ? ` • ${escapeText(b.author_qualification)}` : ''}</p>
                     ${b.synopsis ? `<p class="text-xs text-slate-300 line-clamp-3">${escapeText(b.synopsis)}</p>` : ''}
                   </div>
                   <button type="button" data-open-reader="${b.id}" class="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-bold transition">
@@ -435,7 +507,7 @@ export function mount(container, { store, services }) {
           <div>
             <span class="text-xs uppercase tracking-wider text-cyan-400 font-semibold">Mundo Editorial</span>
             <h1 class="text-2xl font-bold text-white mt-0.5">Biblioteca Viva & Estúdio do Autor</h1>
-            <p class="text-sm text-slate-400">Escreva por pastas de capítulos na nuvem com rascunho privado via RLS.</p>
+            <p class="text-sm text-slate-400">Escreva por pastas de capítulos na nuvem e conquiste destaque por endosso de especialistas.</p>
           </div>
           <div class="flex gap-2">
             <button type="button" data-tab="studio" class="px-4 py-2 rounded-xl text-xs font-bold border transition ${
@@ -450,7 +522,17 @@ export function mount(container, { store, services }) {
         ${activeTab === 'studio' ? studioTabHtml : libraryTabHtml}
       </section>
     `;
+
+    if (activeTab === 'studio') syncCategoryFormUI();
   }
+
+  container.addEventListener(
+    'change',
+    (event) => {
+      if (event.target.id === 'book-cat-input') syncCategoryFormUI();
+    },
+    { signal }
+  );
 
   container.addEventListener(
     'input',
@@ -594,8 +676,6 @@ export function mount(container, { store, services }) {
           const msg =
             targetStatus === 'published'
               ? 'Livro publicado na Biblioteca Viva!'
-              : targetStatus === 'in_review'
-              ? 'Livro enviado para Endosso de especialistas!'
               : 'Livro voltou para Rascunho privado.';
           showToast(msg, 'success');
           render();
@@ -605,7 +685,6 @@ export function mount(container, { store, services }) {
         return;
       }
 
-      // Controles do Leitor
       const readerChBtn = event.target.closest('[data-reader-ch]');
       if (readerChBtn) {
         readerChapterIdx = Number(readerChBtn.dataset.readerCh);
@@ -656,24 +735,33 @@ export function mount(container, { store, services }) {
 
       if (event.target.id === 'create-book-form') {
         const title = container.querySelector('#book-title-input').value.trim();
+        const subtitle = container.querySelector('#book-subtitle-input').value.trim();
         const category = container.querySelector('#book-cat-input').value;
         const synopsis = container.querySelector('#book-synopsis-input').value;
-        const requiresEndorsement = container.querySelector('#book-endorse-check').checked;
-        const requiredEndorsements = container.querySelector('#book-endorse-count').value;
+        const rule = getCategoryRule(category);
+        const authorQualification = rule.requiresEndorsement
+          ? container.querySelector('#book-qual-input').value
+          : '';
+        const authorInstitution = rule.requiresEndorsement
+          ? container.querySelector('#book-inst-input').value
+          : '';
         if (!title) return;
 
         try {
           const created = await services.db.createBook({
             authorId: user.id,
             title,
+            subtitle,
             authorName: profile?.full_name || user.email,
+            authorQualification,
+            authorInstitution,
             category,
             synopsis,
-            requiresEndorsement,
-            requiredEndorsements,
+            requiresEndorsement: rule.requiresEndorsement,
+            requiredEndorsements: rule.endorsements,
           });
           myBooks = [created, ...myBooks];
-          showToast('Livro criado como Rascunho privado!', 'success');
+          showToast('Livro criado na nuvem!', 'success');
           await openStudioBook(created);
         } catch (err) {
           showToast(err.message, 'error');
