@@ -59,7 +59,7 @@ export async function updateProfile(userId, patch) {
   const client = ensureClient();
   const { data, error } = await client
     .from('profiles')
-    .update({ ...patch, updated_at: new Date().toISOString() })
+    .update(patch)
     .eq('id', userId)
     .select()
     .single();
@@ -68,31 +68,65 @@ export async function updateProfile(userId, patch) {
 }
 
 
+export async function uploadAuthorDocument(userId, file) {
+  const client = ensureClient();
+  if (!file || !file.size) throw new Error('Selecione um arquivo de comprovante (foto ou PDF).');
+  const maxBytes = 10 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error('O comprovante deve ter no máximo 10 MB.');
+  }
+  const rawExt = (file.name || '').split('.').pop()?.toLowerCase() || 'pdf';
+  const allowed = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+  const ext = allowed.includes(rawExt) ? rawExt : 'pdf';
+  const filePath = `${userId}/comprovante-${Date.now()}.${ext}`;
+
+  const { error: uploadError } = await client.storage
+    .from('author-documents')
+    .upload(filePath, file, {
+      cacheControl: '3600',
+      upsert: true,
+      contentType: file.type || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'),
+    });
+  if (uploadError) throw uploadError;
+  return filePath;
+}
+
 export async function saveAuthorProfile(
   userId,
   {
     fullName,
+    authorCpf = null,
     authorArea = null,
     studyStatus = null,
     qualification = null,
+    semester = null,
     course = null,
     institution = null,
     registry = null,
+    documentUrl = undefined,
+    verificationStatus = undefined,
   }
 ) {
   const client = ensureClient();
   const now = new Date().toISOString();
   const patch = {
     is_author: true,
+    author_cpf: authorCpf ? authorCpf.replace(/\D/g, '') : null,
     author_area: authorArea || null,
     author_study_status: studyStatus || null,
     author_qualification: qualification || null,
+    author_semester: semester ? semester.trim() : null,
     author_course: course ? course.trim() : null,
     author_institution: institution ? institution.trim() : null,
     author_registry: registry ? registry.trim() : null,
     author_terms_accepted_at: now,
-    updated_at: now,
   };
+  if (documentUrl !== undefined) {
+    patch.author_document_url = documentUrl;
+  }
+  if (verificationStatus !== undefined) {
+    patch.author_verification_status = verificationStatus;
+  }
   if (fullName && fullName.trim()) {
     patch.full_name = fullName.trim();
   }
