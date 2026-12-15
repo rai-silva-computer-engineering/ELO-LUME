@@ -182,6 +182,9 @@ export async function createBook({
   subtitle = '',
   synopsis = '',
   category = 'Geral / Ensaio Livre',
+  sourceType = 'studio',
+  copyrightDeclaration = null,
+  allowDownload = false,
   authorStudyStatus = null,
   authorQualification = null,
   authorCourse = null,
@@ -202,6 +205,9 @@ export async function createBook({
       subtitle: subtitle.trim() || null,
       synopsis: synopsis.trim() || null,
       category,
+      source_type: sourceType === 'pdf' ? 'pdf' : 'studio',
+      copyright_declaration: copyrightDeclaration || null,
+      allow_download: Boolean(allowDownload),
       author_study_status: authorStudyStatus || null,
       author_qualification: authorQualification || null,
       author_course: authorCourse ? authorCourse.trim() : null,
@@ -289,6 +295,79 @@ export async function uploadBookCover(userId, bookId, file) {
 
 export async function removeBookCover(bookId) {
   return updateBook(bookId, { cover_url: null });
+}
+
+export async function uploadBookPdf(userId, bookId, file) {
+  const client = ensureClient();
+  if (!file) throw new Error('Selecione um arquivo PDF.');
+  const isPdf =
+    file.type === 'application/pdf' ||
+    String(file.name || '').toLowerCase().endsWith('.pdf');
+  if (!isPdf) {
+    throw new Error('O arquivo precisa estar no formato PDF (.pdf).');
+  }
+  if (file.size > 30 * 1024 * 1024) {
+    throw new Error('O arquivo PDF deve ter no máximo 30 MB.');
+  }
+
+  const path = `${userId}/${bookId}-${Date.now()}.pdf`;
+  const { error: uploadError } = await client.storage
+    .from('book-pdfs')
+    .upload(path, file, { upsert: true, contentType: 'application/pdf' });
+
+  if (uploadError) throw uploadError;
+
+  const { data: urlData } = client.storage.from('book-pdfs').getPublicUrl(path);
+  const publicUrl = urlData?.publicUrl;
+  if (!publicUrl) throw new Error('Não foi possível gerar o link público do PDF.');
+
+  const updated = await updateBook(bookId, {
+    source_type: 'pdf',
+    pdf_url: publicUrl,
+    pdf_filename: file.name,
+    pdf_size_bytes: file.size,
+  });
+
+  return updated;
+}
+
+/* ===========================
+   MARCADORES DE PÁGINA (PDF)
+   =========================== */
+
+export async function listPdfBookmarks(userId, bookId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('pdf_bookmarks')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('book_id', bookId)
+    .order('page_number', { ascending: true })
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createPdfBookmark({ userId, bookId, pageNumber, label = '' }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('pdf_bookmarks')
+    .insert({
+      user_id: userId,
+      book_id: bookId,
+      page_number: Number(pageNumber),
+      label: label ? label.trim() : null,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePdfBookmark(bookmarkId) {
+  const client = ensureClient();
+  const { error } = await client.from('pdf_bookmarks').delete().eq('id', bookmarkId);
+  if (error) throw error;
 }
 
 /* ===========================
@@ -592,6 +671,10 @@ export const db = {
   publishBookWithTerms,
   uploadBookCover,
   removeBookCover,
+  uploadBookPdf,
+  listPdfBookmarks,
+  createPdfBookmark,
+  deletePdfBookmark,
   listChapters,
   createChapter,
   updateChapter,
