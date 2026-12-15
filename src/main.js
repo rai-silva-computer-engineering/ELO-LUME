@@ -1,4 +1,3 @@
-
 import './styles/main.css';
 import './styles/lumi-animations.css';
 
@@ -20,11 +19,11 @@ import { mount as mountVideos } from './worlds/mundo5.js';
 
 const routes = {
   '/': { path: '/', breadcrumb: 'Universo › Início', mount: mountUniverso },
-  '/editorial': { path: '/editorial', breadcrumb: 'Universo › Editorial', mount: mountEditorial },
-  '/tecnologia': { path: '/tecnologia', breadcrumb: 'Universo › Tecnologia', mount: mountTecnologia },
-  '/educacao': { path: '/educacao', breadcrumb: 'Universo › Educação', mount: mountEducacao },
-  '/social': { path: '/social', breadcrumb: 'Universo › Social', mount: mountSocial },
-  '/videos': { path: '/videos', breadcrumb: 'Universo › Vídeos', mount: mountVideos },
+  '/editorial': { path: '/editorial', breadcrumb: 'Mundo Editorial › Biblioteca', mount: mountEditorial },
+  '/tecnologia': { path: '/tecnologia', breadcrumb: 'Mundo Tecnologia', mount: mountTecnologia },
+  '/educacao': { path: '/educacao', breadcrumb: 'Mundo Educação', mount: mountEducacao },
+  '/social': { path: '/social', breadcrumb: 'Mundo Social', mount: mountSocial },
+  '/videos': { path: '/videos', breadcrumb: 'Mundo Vídeos', mount: mountVideos },
 };
 
 async function syncUserSession(session) {
