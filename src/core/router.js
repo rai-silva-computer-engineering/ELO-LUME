@@ -11,6 +11,16 @@ function resolveRoute(pathname) {
   return routeTable[pathname] || routeTable['/'];
 }
 
+function resetScroll() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  if (stageElement) {
+    stageElement.scrollTop = 0;
+    if (stageElement.parentElement) {
+      stageElement.parentElement.scrollTop = 0;
+    }
+  }
+}
+
 function runUnmount() {
   if (typeof activeUnmount === 'function') {
     try {
@@ -38,6 +48,7 @@ export function navigate(pathname, { push = true, force = false } = {}) {
     window.history.pushState({}, '', target.path);
   }
 
+  resetScroll();
   stageElement.innerHTML = '';
   store.setState({
     currentRoute: target.path,
@@ -77,7 +88,6 @@ export function startRouter({ routes, stage, services }) {
 
   window.addEventListener('popstate', () => {
     const target = resolveRoute(window.location.pathname);
-    // Só troca de mundo se a rota principal (pathname) realmente mudou
     if (target && target.path !== activePath) {
       navigate(window.location.pathname, { push: false, force: true });
     }
