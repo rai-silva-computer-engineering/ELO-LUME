@@ -1,2361 +1,701 @@
-import * as dbModule from '../services/db.js';
+import { supabase } from './supabase.js';
 
-const FREE_CATEGORIES = [
-  'Literatura / Ficção',
-  'Biografia / Relato Pessoal',
-  'Geral / Ensaio Livre',
-];
-
-const TECHNICAL_CATEGORIES = [
-  'Engenharia',
-  'Ciência',
-  'Teologia',
-  'Medicina',
-  'Direito',
-  'Tecnologia',
-  'Educação',
-];
-
-const ALL_CATEGORIES = [...TECHNICAL_CATEGORIES, ...FREE_CATEGORIES];
-
-const COPYRIGHT_LABELS = {
-  original_author: 'Autor Original',
-  licensed: 'Licenciado / Autorizado',
-  public_domain: 'Domínio Público / CC',
-};
-
-const COVER_THEMES = {
-  cosmos: {
-    label: 'Cosmos',
-    bg: 'linear-gradient(145deg, #0f172a 0%, #1e1b4b 50%, #0ea5e9 100%)',
-    accent: '#38bdf8',
-  },
-  esmeralda: {
-    label: 'Esmeralda',
-    bg: 'linear-gradient(145deg, #052e16 0%, #065f46 55%, #10b981 100%)',
-    accent: '#34d399',
-  },
-  ouro: {
-    label: 'Ouro',
-    bg: 'linear-gradient(145deg, #1c1917 0%, #78350f 55%, #d97706 100%)',
-    accent: '#fbbf24',
-  },
-  rubi: {
-    label: 'Rubi',
-    bg: 'linear-gradient(145deg, #1f1024 0%, #7f1d1d 55%, #e11d48 100%)',
-    accent: '#fb7185',
-  },
-  noite: {
-    label: 'Noite',
-    bg: 'linear-gradient(145deg, #020617 0%, #1e293b 60%, #475569 100%)',
-    accent: '#94a3b8',
-  },
-};
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+function ensureClient() {
+  if (!supabase) {
+    throw new Error('Supabase não configurado neste ambiente.');
+  }
+  return supabase;
 }
 
-function safeUrl(url) {
-  if (!url) return '';
-  const trimmed = String(url).trim();
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return '';
+async function attachAuthorProfiles(rows, authorField = 'author_id') {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const client = ensureClient();
+  const ids = [...new Set(rows.map((r) => r?.[authorField]).filter(Boolean))];
+  if (ids.length === 0) return rows;
+
+  const { data: profiles } = await client
+    .from('profiles')
+    .select('id, full_name, avatar_url, role')
+    .in('id', ids);
+
+  const map = new Map((profiles || []).map((p) => [p.id, p]));
+  return rows.map((row) => ({
+    ...row,
+    author: map.get(row[authorField]) || null,
+  }));
 }
 
-function formatBytes(bytes) {
-  const n = Number(bytes || 0);
-  if (!n) return '';
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+/* ===========================
+   PERFIS & NOTIFICAÇÕES
+   =========================== */
+
+export async function getProfile(userId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
 }
 
-function countWords(text) {
-  const clean = String(text || '').trim();
-  if (!clean) return 0;
-  return clean.split(/\s+/).length;
+export async function updateProfile(userId, patch) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('profiles')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', userId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
 }
 
-function sectionBadge(ch) {
-  if (ch.section_type === 'preface' || ch.chapter_number === -1) return 'Prefácio';
-  if (ch.section_type === 'introduction' || ch.chapter_number === 0) return 'Introdução';
-  if (ch.section_type === 'conclusion' || ch.chapter_number === 9999) return 'Conclusão';
-  return `Cap. ${ch.chapter_number}`;
+export async function listNotifications(userId, limit = 20) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('notifications')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data || [];
 }
 
-function isTechnicalCategory(cat) {
-  return TECHNICAL_CATEGORIES.includes(cat);
+export async function markNotificationRead(notificationId) {
+  const client = ensureClient();
+  const { error } = await client
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId);
+  if (error) throw error;
 }
 
-function renderBookCoverHtml(book, authorName, compact = false) {
-  const theme = COVER_THEMES[book.cover_theme] || COVER_THEMES.cosmos;
-  const heightClass = compact ? 'h-48' : 'h-64';
-  const titleSize = compact ? 'text-base' : 'text-xl';
-  const formatBadge =
-    book.source_type === 'pdf'
-      ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/85 text-white">PDF</span>`
-      : `<span class="text-[10px] font-semibold tracking-wider text-white/75">ELOLUME</span>`;
+/* ===========================
+   MUNDO SOCIAL (POSTS)
+   =========================== */
 
-  if (book.cover_url) {
-    return `
-      <div class="relative ${heightClass} w-full rounded-xl overflow-hidden border border-white/15 shadow-lg bg-slate-950">
-        <img src="${escapeHtml(book.cover_url)}" alt="Capa de ${escapeHtml(book.title)}" class="w-full h-full object-cover" />
-        <div class="absolute top-3 right-3">${formatBadge}</div>
-        <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent flex flex-col justify-end p-4">
-          <span class="text-[10px] uppercase tracking-widest text-cyan-300 font-semibold">${escapeHtml(book.category || 'Editorial')}</span>
-          <h4 class="${titleSize} font-bold text-white leading-tight line-clamp-2">${escapeHtml(book.title)}</h4>
-          ${authorName ? `<p class="text-xs text-slate-300 mt-1">${escapeHtml(authorName)}</p>` : ''}
-        </div>
-      </div>
-    `;
+export async function listPosts({ world = null, limit = 30 } = {}) {
+  const client = ensureClient();
+  let query = client
+    .from('posts')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (world && world !== 'todos') {
+    query = query.eq('world', world);
   }
 
-  return `
-    <div class="relative ${heightClass} w-full rounded-xl overflow-hidden border border-white/15 shadow-lg p-5 flex flex-col justify-between" style="background: ${theme.bg};">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[10px] uppercase tracking-widest px-2 py-0.5 rounded-full bg-black/35 text-white/90 border border-white/15">${escapeHtml(book.category || 'Editorial')}</span>
-        ${formatBadge}
-      </div>
-      <div class="my-auto py-2">
-        <h4 class="${titleSize} font-bold text-white leading-snug line-clamp-3">${escapeHtml(book.title)}</h4>
-        ${book.subtitle ? `<p class="text-xs text-white/80 mt-1.5 line-clamp-2">${escapeHtml(book.subtitle)}</p>` : ''}
-      </div>
-      <div class="pt-2 border-t border-white/15 flex items-center justify-between text-xs text-white/85">
-        <span class="truncate">${escapeHtml(authorName || 'Autor EloLume')}</span>
-        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${theme.accent};"></span>
-      </div>
-    </div>
-  `;
+  const { data, error } = await query;
+  if (error) throw error;
+  return attachAuthorProfiles(data || [], 'author_id');
 }
 
-function renderSealBadge(book) {
-  const badges = [];
-  if (book.status !== 'published') {
-    badges.push(
-      `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">Rascunho (Privado)</span>`
-    );
-  } else if (book.is_featured) {
-    badges.push(
-      `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/40 font-semibold">★ Selo Editorial EloLume • Em Destaque</span>`
-    );
-  } else if (book.requires_endorsement) {
-    const count = book.endorsements_count || 0;
-    const req = book.required_endorsements || 5;
-    badges.push(
-      `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600/60">Publicação Independente • Não Revisada por Pares (${count}/${req} endossos)</span>`
-    );
-  } else {
-    badges.push(
-      `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">Publicado • Obra Livre</span>`
+export async function createPost({ authorId, world = 'social', content }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('posts')
+    .insert({
+      author_id: authorId,
+      world,
+      content: content.trim(),
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  const [enriched] = await attachAuthorProfiles([data], 'author_id');
+  return enriched;
+}
+
+export async function deletePost(postId) {
+  const client = ensureClient();
+  const { error } = await client.from('posts').delete().eq('id', postId);
+  if (error) throw error;
+}
+
+/* ===========================
+   MUNDO EDITORIAL (LIVROS)
+   =========================== */
+
+export async function listPublishedBooks({ category = null, search = '' } = {}) {
+  const client = ensureClient();
+  let query = client
+    .from('books')
+    .select('*')
+    .eq('status', 'published')
+    .order('is_featured', { ascending: false })
+    .order('published_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false });
+
+  if (category && category !== 'Todas') {
+    query = query.eq('category', category);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  let rows = data || [];
+  const term = search.trim().toLowerCase();
+  if (term) {
+    rows = rows.filter(
+      (b) =>
+        (b.title || '').toLowerCase().includes(term) ||
+        (b.subtitle || '').toLowerCase().includes(term) ||
+        (b.synopsis || '').toLowerCase().includes(term) ||
+        (b.category || '').toLowerCase().includes(term)
     );
   }
 
-  if (book.source_type === 'pdf' && book.copyright_declaration) {
-    const label = COPYRIGHT_LABELS[book.copyright_declaration] || 'PDF';
-    badges.push(
-      `<span class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-200 border border-cyan-400/25">Direitos: ${escapeHtml(label)}</span>`
-    );
-  }
-
-  return badges.join(' ');
+  return attachAuthorProfiles(rows, 'author_id');
 }
 
-export async function mount(stageElement, { store, services } = {}) {
-  const db = services?.db || dbModule;
-  const controller = new AbortController();
-  const { signal } = controller;
+export async function listMyBooks(authorId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('books')
+    .select('*')
+    .eq('author_id', authorId)
+    .order('updated_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
 
-  const state = {
-    tab: 'biblioteca',
-    user: null,
-    profile: null,
-    loading: false,
-    publishedBooks: [],
-    filterCategory: 'Todas',
-    searchQuery: '',
-    readerMode: null, // null | { book, structure, flatPages, currentIndex, fromStudio, pdfPage, pdfFullscreen, bookmarks }
-    myBooks: [],
-    showCreateForm: false,
-    createSourceType: 'studio', // 'studio' | 'pdf'
-    createCategory: TECHNICAL_CATEGORIES[0],
-    createStudyStatus: 'cursando',
-    activeBook: null,
-    structure: { chapters: [], pages: [], references: [] },
-    studioView: 'overview',
-    activeChapterId: null,
-    activePageId: null,
-    editorContent: '',
-    isDirty: false,
-    saving: false,
-    showTermsModal: false,
-  };
+export async function getBook(bookId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('books')
+    .select('*')
+    .eq('id', bookId)
+    .single();
+  if (error) throw error;
+  const [enriched] = await attachAuthorProfiles([data], 'author_id');
+  return enriched;
+}
 
-  function showToast(message, type = 'info') {
-    if (typeof services?.toast === 'function') {
-      services.toast(message, type);
-      return;
-    }
-    if (typeof window.showToast === 'function') {
-      window.showToast(message, type);
-      return;
-    }
-    let container = document.getElementById('elolume-editorial-toast');
-    if (!container) {
-      container = document.createElement('div');
-      container.id = 'elolume-editorial-toast';
-      container.className = 'fixed bottom-5 left-5 z-50 max-w-md';
-      document.body.appendChild(container);
-    }
-    const colors =
-      type === 'error'
-        ? 'bg-rose-950/95 border-rose-500/50 text-rose-100'
-        : type === 'success'
-        ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100'
-        : 'bg-slate-900/95 border-cyan-500/40 text-slate-100';
-    container.innerHTML = `<div class="px-4 py-3 rounded-xl border shadow-2xl text-sm backdrop-blur ${colors}">${escapeHtml(message)}</div>`;
-    clearTimeout(container._timer);
-    container._timer = setTimeout(() => {
-      if (container) container.innerHTML = '';
-    }, 4500);
+export async function createBook({
+  authorId,
+  title,
+  subtitle = '',
+  synopsis = '',
+  category = 'Geral / Ensaio Livre',
+  sourceType = 'studio',
+  copyrightDeclaration = null,
+  allowDownload = false,
+  authorStudyStatus = null,
+  authorQualification = null,
+  authorCourse = null,
+  authorInstitution = null,
+  authorRegistry = null,
+  requiresEndorsement = false,
+  requiredEndorsements = 0,
+  coverTheme = 'cosmos',
+}) {
+  const client = ensureClient();
+  const now = new Date().toISOString();
+
+  const { data, error } = await client
+    .from('books')
+    .insert({
+      author_id: authorId,
+      title: title.trim(),
+      subtitle: subtitle.trim() || null,
+      synopsis: synopsis.trim() || null,
+      category,
+      source_type: sourceType === 'pdf' ? 'pdf' : 'studio',
+      copyright_declaration: copyrightDeclaration || null,
+      allow_download: Boolean(allowDownload),
+      author_study_status: authorStudyStatus || null,
+      author_qualification: authorQualification || null,
+      author_course: authorCourse ? authorCourse.trim() : null,
+      author_institution: authorInstitution ? authorInstitution.trim() : null,
+      author_registry: authorRegistry ? authorRegistry.trim() : null,
+      requires_endorsement: Boolean(requiresEndorsement),
+      required_endorsements: requiresEndorsement ? requiredEndorsements || 5 : 0,
+      endorsements_count: 0,
+      is_featured: false,
+      status: 'draft',
+      cover_theme: coverTheme || 'cosmos',
+      updated_at: now,
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function updateBook(bookId, patch) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('books')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', bookId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteBook(bookId) {
+  const client = ensureClient();
+  const { error } = await client.from('books').delete().eq('id', bookId);
+  if (error) throw error;
+}
+
+export async function publishBookWithTerms(bookId, { termsVersion = 'v1.0' } = {}) {
+  const client = ensureClient();
+  const now = new Date().toISOString();
+  const { data, error } = await client
+    .from('books')
+    .update({
+      status: 'published',
+      terms_accepted_at: now,
+      terms_version: termsVersion,
+      published_at: now,
+      updated_at: now,
+    })
+    .eq('id', bookId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function uploadBookCover(userId, bookId, file) {
+  const client = ensureClient();
+  if (!file) throw new Error('Nenhum arquivo selecionado.');
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Envie uma imagem válida (JPG, PNG ou WebP).');
+  }
+  if (file.size > 3 * 1024 * 1024) {
+    throw new Error('A imagem da capa deve ter no máximo 3 MB.');
   }
 
-  function syncUserFromStore() {
-    const s = store?.getState ? store.getState() : store?.state || {};
-    state.user = s.user || null;
-    state.profile = s.profile || null;
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${userId}/${bookId}-${Date.now()}.${ext || 'jpg'}`;
+
+  const { error: uploadError } = await client.storage
+    .from('book-covers')
+    .upload(path, file, { upsert: true, contentType: file.type });
+
+  if (uploadError) throw uploadError;
+
+  const { data: urlData } = client.storage.from('book-covers').getPublicUrl(path);
+  const publicUrl = urlData?.publicUrl;
+
+  if (!publicUrl) throw new Error('Não foi possível gerar o link público da capa.');
+
+  await updateBook(bookId, { cover_url: publicUrl });
+  return publicUrl;
+}
+
+export async function removeBookCover(bookId) {
+  return updateBook(bookId, { cover_url: null });
+}
+
+export async function uploadBookPdf(userId, bookId, file) {
+  const client = ensureClient();
+  if (!file) throw new Error('Selecione um arquivo PDF.');
+  const isPdf =
+    file.type === 'application/pdf' ||
+    String(file.name || '').toLowerCase().endsWith('.pdf');
+  if (!isPdf) {
+    throw new Error('O arquivo precisa estar no formato PDF (.pdf).');
+  }
+  if (file.size > 30 * 1024 * 1024) {
+    throw new Error('O arquivo PDF deve ter no máximo 30 MB.');
   }
 
-  function getAuthorDisplayName(book) {
-    if (book?.author?.full_name) return book.author.full_name;
-    if (state.user && book?.author_id === state.user.id) {
-      return state.profile?.full_name || state.user.user_metadata?.full_name || state.user.email || 'Você';
-    }
-    return 'Autor EloLume';
+  const path = `${userId}/${bookId}-${Date.now()}.pdf`;
+  const { error: uploadError } = await client.storage
+    .from('book-pdfs')
+    .upload(path, file, { upsert: true, contentType: 'application/pdf' });
+
+  if (uploadError) throw uploadError;
+
+  const { data: urlData } = client.storage.from('book-pdfs').getPublicUrl(path);
+  const publicUrl = urlData?.publicUrl;
+  if (!publicUrl) throw new Error('Não foi possível gerar o link público do PDF.');
+
+  const updated = await updateBook(bookId, {
+    source_type: 'pdf',
+    pdf_url: publicUrl,
+    pdf_filename: file.name,
+    pdf_size_bytes: file.size,
+  });
+
+  return updated;
+}
+
+/* ===========================
+   MARCADORES DE PÁGINA (PDF)
+   =========================== */
+
+export async function listPdfBookmarks(userId, bookId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('pdf_bookmarks')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('book_id', bookId)
+    .order('page_number', { ascending: true })
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createPdfBookmark({ userId, bookId, pageNumber, label = '' }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('pdf_bookmarks')
+    .insert({
+      user_id: userId,
+      book_id: bookId,
+      page_number: Number(pageNumber),
+      label: label ? label.trim() : null,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePdfBookmark(bookmarkId) {
+  const client = ensureClient();
+  const { error } = await client.from('pdf_bookmarks').delete().eq('id', bookmarkId);
+  if (error) throw error;
+}
+
+/* ===========================
+   SEÇÕES / CAPÍTULOS E PÁGINAS
+   =========================== */
+
+export async function listChapters(bookId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('book_chapters')
+    .select('*')
+    .eq('book_id', bookId)
+    .order('chapter_number', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createChapter({
+  bookId,
+  title,
+  chapterNumber,
+  sectionType = 'chapter',
+}) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('book_chapters')
+    .insert({
+      book_id: bookId,
+      title: title.trim(),
+      chapter_number: chapterNumber,
+      section_type: sectionType,
+      is_finished: false,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateChapter(chapterId, patch) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('book_chapters')
+    .update(patch)
+    .eq('id', chapterId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function setChapterFinished(chapterId, isFinished) {
+  return updateChapter(chapterId, { is_finished: Boolean(isFinished) });
+}
+
+export async function deleteChapter(chapterId) {
+  const client = ensureClient();
+  const { error } = await client.from('book_chapters').delete().eq('id', chapterId);
+  if (error) throw error;
+}
+
+export async function listPages(chapterId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('chapter_pages')
+    .select('*')
+    .eq('chapter_id', chapterId)
+    .order('page_number', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function listBookStructure(bookId) {
+  const client = ensureClient();
+  const chapters = await listChapters(bookId);
+  const chapterIds = chapters.map((c) => c.id);
+
+  let pages = [];
+  if (chapterIds.length > 0) {
+    const { data, error } = await client
+      .from('chapter_pages')
+      .select('*')
+      .in('chapter_id', chapterIds)
+      .order('page_number', { ascending: true });
+    if (error) throw error;
+    pages = data || [];
   }
 
-  async function loadBiblioteca() {
-    state.loading = true;
-    render();
-    try {
-      state.publishedBooks = await db.listPublishedBooks({
-        category: state.filterCategory,
-        search: state.searchQuery,
-      });
-    } catch (err) {
-      showToast(err.message || 'Erro ao carregar Biblioteca Viva.', 'error');
-    } finally {
-      state.loading = false;
-      render();
-    }
+  const references = await listBookReferences(bookId);
+
+  const pagesByChapter = new Map();
+  for (const p of pages) {
+    if (!pagesByChapter.has(p.chapter_id)) pagesByChapter.set(p.chapter_id, []);
+    pagesByChapter.get(p.chapter_id).push(p);
   }
 
-  async function loadMyBooks() {
-    if (!state.user) {
-      state.myBooks = [];
-      render();
-      return;
-    }
-    state.loading = true;
-    render();
-    try {
-      state.myBooks = await db.listMyBooks(state.user.id);
-    } catch (err) {
-      showToast(err.message || 'Erro ao carregar seus livros.', 'error');
-    } finally {
-      state.loading = false;
-      render();
-    }
-  }
-
-  async function openBookInStudio(book) {
-    state.activeBook = book;
-    state.studioView = 'overview';
-    state.activeChapterId = null;
-    state.activePageId = null;
-    state.editorContent = '';
-    state.isDirty = false;
-    state.loading = true;
-    render();
-    try {
-      state.structure = await db.listBookStructure(book.id);
-    } catch (err) {
-      showToast(err.message || 'Erro ao abrir livro no estúdio.', 'error');
-    } finally {
-      state.loading = false;
-      render();
-    }
-  }
-
-  async function refreshActiveStructure() {
-    if (!state.activeBook) return;
-    state.structure = await db.listBookStructure(state.activeBook.id);
-  }
-
-  function getActiveChapter() {
-    return state.structure.chapters.find((c) => c.id === state.activeChapterId) || null;
-  }
-
-  function getActivePage() {
-    const ch = getActiveChapter();
-    if (!ch) return null;
-    return ch.pages.find((p) => p.id === state.activePageId) || null;
-  }
-
-  async function saveCurrentPageIfNeeded(silent = false) {
-    if (!state.activePageId || !state.isDirty) return true;
-    state.saving = true;
-    updateSaveIndicator();
-    try {
-      const updated = await db.updatePage(state.activePageId, {
-        content: state.editorContent,
-      });
-      const ch = getActiveChapter();
-      if (ch) {
-        const idx = ch.pages.findIndex((p) => p.id === state.activePageId);
-        if (idx >= 0) ch.pages[idx] = updated;
-      }
-      state.isDirty = false;
-      if (!silent) showToast('Página salva na nuvem.', 'success');
-      return true;
-    } catch (err) {
-      showToast(err.message || 'Erro ao salvar página.', 'error');
-      return false;
-    } finally {
-      state.saving = false;
-      updateSaveIndicator();
-    }
-  }
-
-  function updateSaveIndicator() {
-    const badge = stageElement.querySelector('#editor-save-status');
-    const nextBtn = stageElement.querySelector('#btn-next-or-create-page');
-    const wordCounter = stageElement.querySelector('#editor-word-count');
-
-    if (badge) {
-      if (state.saving) {
-        badge.textContent = 'Salvando...';
-        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/30';
-      } else if (state.isDirty) {
-        badge.textContent = 'Alterações não salvas';
-        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/30';
-      } else {
-        badge.textContent = 'Salvo na nuvem ✓';
-        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30';
-      }
-    }
-
-    if (wordCounter) {
-      wordCounter.textContent = `${countWords(state.editorContent)} palavras`;
-    }
-
-    if (nextBtn && nextBtn.dataset.mode === 'create') {
-      const hasText = state.editorContent.trim().length > 0;
-      nextBtn.disabled = !hasText;
-      nextBtn.classList.toggle('opacity-45', !hasText);
-      nextBtn.classList.toggle('cursor-not-allowed', !hasText);
-    }
-  }
-
-  async function openPageInEditor(chapterId, pageId) {
-    const saved = await saveCurrentPageIfNeeded(true);
-    if (!saved) return;
-
-    state.studioView = 'editor';
-    state.activeChapterId = chapterId;
-    state.activePageId = pageId;
-    const ch = state.structure.chapters.find((c) => c.id === chapterId);
-    const pg = ch?.pages.find((p) => p.id === pageId);
-    state.editorContent = pg?.content || '';
-    state.isDirty = false;
-    render();
-  }
-
-  async function createSectionWithFirstPage({ sectionType, title, chapterNumber }) {
-    const saved = await saveCurrentPageIfNeeded(true);
-    if (!saved || !state.activeBook) return;
-    try {
-      const chapter = await db.createChapter({
-        bookId: state.activeBook.id,
-        title,
-        chapterNumber,
-        sectionType,
-      });
-      const page1 = await db.createPage({
-        chapterId: chapter.id,
-        pageNumber: 1,
-        content: '',
-      });
-      await refreshActiveStructure();
-      await openPageInEditor(chapter.id, page1.id);
-      showToast(`${title} criada — Página 1 pronta para escrever.`, 'success');
-    } catch (err) {
-      showToast(err.message || 'Erro ao criar seção.', 'error');
-    }
-  }
-
-  function buildFlatReaderPages(structure) {
-    const list = [];
-    for (const ch of structure.chapters) {
-      for (const pg of ch.pages) {
-        list.push({ type: 'page', chapter: ch, page: pg });
-      }
-    }
-    if (structure.references && structure.references.length > 0) {
-      list.push({ type: 'references', references: structure.references });
-    }
-    return list;
-  }
-
-  async function openReader(book, fromStudio = false) {
-    if (fromStudio) {
-      const saved = await saveCurrentPageIfNeeded(true);
-      if (!saved) return;
-    }
-    try {
-      const structure = fromStudio ? state.structure : await db.listBookStructure(book.id);
-      const flatPages = buildFlatReaderPages(structure);
-      let bookmarks = [];
-      if (book.source_type === 'pdf' && state.user) {
-        try {
-          bookmarks = await db.listPdfBookmarks(state.user.id, book.id);
-        } catch {
-          bookmarks = [];
-        }
-      }
-      state.readerMode = {
-        book,
-        structure,
-        flatPages,
-        currentIndex: -1,
-        fromStudio,
-        pdfPage: bookmarks[0]?.page_number || 1,
-        pdfFullscreen: false,
-        bookmarks,
-      };
-      render();
-    } catch (err) {
-      showToast(err.message || 'Erro ao abrir leitor.', 'error');
-    }
-  }
-
-  /* ===========================
-     BIBLIOTECA VIVA
-     =========================== */
-
-  function renderBibliotecaView() {
-    const cards = state.publishedBooks
-      .map((book) => {
-        const authorName = getAuthorDisplayName(book);
-        return `
-          <article class="rounded-2xl bg-slate-900/75 border border-white/10 p-4 flex flex-col gap-3 hover:border-cyan-400/40 transition">
-            ${renderBookCoverHtml(book, authorName, true)}
-            <div class="flex flex-wrap gap-1.5">${renderSealBadge(book)}</div>
-            ${book.synopsis ? `<p class="text-xs text-slate-300 line-clamp-2">${escapeHtml(book.synopsis)}</p>` : ''}
-            ${
-              book.author_course || book.author_institution
-                ? `<p class="text-[11px] text-slate-400">Formação declarada: ${escapeHtml(
-                    [book.author_qualification, book.author_course, book.author_institution].filter(Boolean).join(' • ')
-                  )}</p>`
-                : ''
-            }
-            <button data-action="read-published" data-book-id="${book.id}" class="mt-auto w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-sm font-medium transition">
-              ${book.source_type === 'pdf' ? 'Abrir PDF' : 'Ler obra'}
-            </button>
-          </article>
-        `;
-      })
-      .join('');
-
-    return `
-      <div class="space-y-5">
-        <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between bg-slate-900/60 border border-white/10 rounded-2xl p-4">
-          <input
-            id="bib-search"
-            type="search"
-            value="${escapeHtml(state.searchQuery)}"
-            placeholder="Buscar por título, tema ou sinopse..."
-            class="flex-1 bg-slate-950/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400"
-          />
-          <select id="bib-category" class="bg-slate-950/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
-            <option value="Todas" ${state.filterCategory === 'Todas' ? 'selected' : ''}>Todas as áreas</option>
-            ${ALL_CATEGORIES.map(
-              (cat) => `<option value="${escapeHtml(cat)}" ${state.filterCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
-            ).join('')}
-          </select>
-        </div>
-
-        ${
-          state.loading
-            ? `<div class="text-center py-12 text-slate-400 text-sm">Carregando Biblioteca Viva...</div>`
-            : state.publishedBooks.length === 0
-            ? `<div class="text-center py-14 rounded-2xl bg-slate-900/50 border border-white/10 space-y-2">
-                 <p class="text-slate-200 font-medium">Nenhuma obra publicada encontrada nesse filtro.</p>
-                 <p class="text-xs text-slate-400">Publique sua primeira obra (no Estúdio ou em PDF) para inaugurá-la aqui.</p>
-               </div>`
-            : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${cards}</div>`
-        }
-      </div>
-    `;
-  }
-
-  /* ===========================
-     LEITOR DE PDF INTEGRADO
-     =========================== */
-
-  function renderPdfReaderView() {
-    const { book, structure, fromStudio, pdfPage, pdfFullscreen, bookmarks } = state.readerMode;
-    const authorName = getAuthorDisplayName(book);
-    const pdfSafe = safeUrl(book.pdf_url);
-    const viewerUrl = pdfSafe
-      ? `${pdfSafe}#page=${pdfPage}&toolbar=${book.allow_download ? 1 : 0}&navpanes=0`
-      : '';
-
-    return `
-      <div class="${pdfFullscreen ? 'fixed inset-0 z-50 bg-slate-950 p-4 overflow-y-auto' : 'rounded-2xl bg-slate-900/80 border border-white/10 p-5 md:p-6'} space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-          <div class="flex flex-wrap items-center gap-3">
-            <button data-action="close-reader" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
-              ← ${fromStudio ? 'Voltar ao Estúdio' : 'Voltar à Biblioteca'}
-            </button>
-            <div>
-              <h2 class="text-base md:text-lg font-bold text-white">${escapeHtml(book.title)}</h2>
-              <p class="text-xs text-slate-400">${escapeHtml(authorName)} • ${escapeHtml(book.category || 'Editorial')}</p>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button data-action="toggle-pdf-fullscreen" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-white/10 transition">
-              ${pdfFullscreen ? 'Sair da Tela Cheia' : 'Tela Cheia'}
-            </button>
-            ${
-              book.allow_download && pdfSafe
-                ? `<a href="${escapeHtml(pdfSafe)}" target="_blank" rel="noopener noreferrer" download class="px-3.5 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-                     Baixar PDF
-                   </a>`
-                : `<span class="text-[11px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-white/10">Leitura online</span>`
-            }
-          </div>
-        </div>
-
-        <div class="flex flex-wrap gap-2">${renderSealBadge(book)}</div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div class="lg:col-span-8">
-            ${
-              viewerUrl
-                ? `<div class="rounded-2xl overflow-hidden border border-white/15 bg-slate-950 shadow-xl">
-                     <iframe
-                       src="${escapeHtml(viewerUrl)}"
-                       title="Leitor de PDF — ${escapeHtml(book.title)}"
-                       class="w-full ${pdfFullscreen ? 'h-[78vh]' : 'h-[620px]'} bg-slate-950"
-                     ></iframe>
-                   </div>`
-                : `<div class="rounded-2xl bg-slate-950/70 border border-white/10 p-10 text-center text-sm text-slate-400">
-                     Nenhum arquivo PDF vinculado a esta obra ainda.
-                   </div>`
-            }
-          </div>
-
-          <aside class="lg:col-span-4 space-y-4">
-            <div class="rounded-2xl bg-slate-950/70 border border-white/10 p-4 space-y-3">
-              <h3 class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Marcadores de Página</h3>
-              ${
-                state.user
-                  ? `<form id="form-add-pdf-bookmark" class="space-y-2">
-                       <div class="flex gap-2">
-                         <input name="bm_page" type="number" min="1" value="${pdfPage}" required placeholder="Pág." class="w-20 bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs text-white" />
-                         <input name="bm_label" placeholder="Ex.: Parei aqui / Fórmula importante" class="flex-1 min-w-0 bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs text-white" />
-                       </div>
-                       <button type="submit" class="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-xs font-medium transition">
-                         + Salvar Marcador
-                       </button>
-                     </form>
-                     <div class="space-y-1.5 pt-1">
-                       ${
-                         bookmarks.length === 0
-                           ? `<p class="text-xs text-slate-500">Nenhum marcador salvo ainda.</p>`
-                           : bookmarks
-                               .map(
-                                 (bm) => `
-                                   <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-900/90 border border-white/10 text-xs">
-                                     <button data-action="jump-pdf-page" data-page="${bm.page_number}" class="text-left flex-1 min-w-0 text-slate-200 hover:text-cyan-300 truncate">
-                                       <strong class="text-cyan-300">Pág. ${bm.page_number}</strong>${bm.label ? ` — ${escapeHtml(bm.label)}` : ''}
-                                     </button>
-                                     <button data-action="delete-pdf-bookmark" data-bm-id="${bm.id}" class="text-rose-400 hover:text-rose-300 text-[11px] shrink-0">✕</button>
-                                   </div>
-                                 `
-                               )
-                               .join('')
-                       }
-                     </div>`
-                  : `<p class="text-xs text-slate-400">Entre na sua conta para salvar marcadores de página neste PDF.</p>`
-              }
-            </div>
-
-            ${
-              structure.references && structure.references.length > 0
-                ? `<div class="rounded-2xl bg-slate-950/70 border border-white/10 p-4 space-y-2.5">
-                     <h3 class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Referências Clicáveis</h3>
-                     <ul class="space-y-2">
-                       ${structure.references
-                         .map((ref) => {
-                           const link = safeUrl(ref.url);
-                           return `
-                             <li class="text-xs text-slate-300">
-                               ${
-                                 link
-                                   ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="text-cyan-300 hover:text-cyan-200 underline underline-offset-4">${escapeHtml(ref.title)} ↗</a>`
-                                   : escapeHtml(ref.title)
-                               }
-                             </li>
-                           `;
-                         })
-                         .join('')}
-                     </ul>
-                   </div>`
-                : ''
-            }
-          </aside>
-        </div>
-      </div>
-    `;
-  }
-
-  /* ===========================
-     LEITOR DO ESTÚDIO (CAPÍTULOS)
-     =========================== */
-
-  function renderReaderView() {
-    if (state.readerMode?.book?.source_type === 'pdf') {
-      return renderPdfReaderView();
-    }
-
-    const { book, structure, flatPages, currentIndex, fromStudio } = state.readerMode;
-    const authorName = getAuthorDisplayName(book);
-    const totalSlides = flatPages.length;
-
-    let bodyHtml = '';
-
-    if (currentIndex === -1) {
-      const tocItems = structure.chapters
-        .map((ch) => {
-          const firstIdx = flatPages.findIndex((item) => item.type === 'page' && item.chapter.id === ch.id);
-          return `
-            <button
-              data-action="reader-jump"
-              data-index="${firstIdx}"
-              ${firstIdx < 0 ? 'disabled' : ''}
-              class="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-950/60 hover:bg-slate-800/80 border border-white/10 flex items-center justify-between text-sm transition ${
-                firstIdx < 0 ? 'opacity-45 cursor-not-allowed' : ''
-              }"
-            >
-              <span class="text-slate-100"><strong class="text-cyan-300">${escapeHtml(sectionBadge(ch))}</strong> — ${escapeHtml(ch.title)}</span>
-              <span class="text-xs text-slate-400">${ch.pages.length} pág.</span>
-            </button>
-          `;
-        })
-        .join('');
-
-      const refIndex = flatPages.findIndex((item) => item.type === 'references');
-
-      bodyHtml = `
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-          <div class="md:col-span-5 space-y-3">
-            ${renderBookCoverHtml(book, authorName, false)}
-            <div class="flex flex-wrap gap-2">${renderSealBadge(book)}</div>
-            ${
-              book.author_course || book.author_institution
-                ? `<div class="text-xs text-slate-300 bg-slate-950/60 border border-white/10 rounded-xl p-3">
-                     <span class="text-slate-400 block mb-0.5">Vínculo acadêmico declarado:</span>
-                     ${escapeHtml(
-                       [
-                         book.author_study_status === 'cursando' ? 'Cursando' : book.author_study_status === 'formado' ? 'Formado' : null,
-                         book.author_qualification,
-                         book.author_course,
-                         book.author_institution,
-                         book.author_registry ? `Reg.: ${book.author_registry}` : null,
-                       ]
-                         .filter(Boolean)
-                         .join(' • ')
-                     )}
-                   </div>`
-                : ''
-            }
-          </div>
-          <div class="md:col-span-7 space-y-4">
-            <div>
-              <h2 class="text-2xl font-bold text-white">${escapeHtml(book.title)}</h2>
-              ${book.subtitle ? `<p class="text-slate-300 mt-1">${escapeHtml(book.subtitle)}</p>` : ''}
-              ${book.synopsis ? `<p class="text-sm text-slate-400 mt-3 leading-relaxed">${escapeHtml(book.synopsis)}</p>` : ''}
-            </div>
-
-            <div class="space-y-2 pt-2">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Sumário Automático</h3>
-                <span class="text-xs text-slate-400">${structure.pages.length} página(s)</span>
-              </div>
-              ${
-                tocItems ||
-                `<p class="text-xs text-slate-400 bg-slate-950/50 rounded-xl p-3 border border-white/10">Nenhuma seção escrita ainda.</p>`
-              }
-              ${
-                refIndex >= 0
-                  ? `<button data-action="reader-jump" data-index="${refIndex}" class="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-950/60 hover:bg-slate-800/80 border border-cyan-500/25 flex items-center justify-between text-sm transition">
-                       <span class="text-cyan-200 font-medium">Referências / Bibliografia</span>
-                       <span class="text-xs text-cyan-300">${structure.references.length} fonte(s)</span>
-                     </button>`
-                  : ''
-              }
-            </div>
-
-            ${
-              totalSlides > 0
-                ? `<button data-action="reader-jump" data-index="0" class="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm transition">
-                     Começar leitura →
-                   </button>`
-                : ''
-            }
-          </div>
-        </div>
-      `;
-    } else {
-      const item = flatPages[currentIndex];
-      if (item?.type === 'references') {
-        bodyHtml = `
-          <div class="max-w-3xl mx-auto space-y-5">
-            <div class="border-b border-white/10 pb-3">
-              <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Fontes da Obra</span>
-              <h3 class="text-2xl font-bold text-white mt-1">Referências / Bibliografia</h3>
-            </div>
-            <ol class="space-y-3 list-decimal list-inside">
-              ${item.references
-                .map((ref) => {
-                  const link = safeUrl(ref.url);
-                  return `
-                    <li class="p-3.5 rounded-xl bg-slate-950/65 border border-white/10 text-sm text-slate-200">
-                      ${
-                        link
-                          ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="text-cyan-300 hover:text-cyan-200 underline underline-offset-4 font-medium">${escapeHtml(ref.title)} ↗</a>`
-                          : `<span class="font-medium text-white">${escapeHtml(ref.title)}</span>`
-                      }
-                      ${ref.notes ? `<p class="text-xs text-slate-400 mt-1 ml-5">${escapeHtml(ref.notes)}</p>` : ''}
-                      ${link ? `<p class="text-[11px] text-slate-500 mt-1 ml-5 truncate">${escapeHtml(link)}</p>` : ''}
-                    </li>
-                  `;
-                })
-                .join('')}
-            </ol>
-          </div>
-        `;
-      } else if (item?.type === 'page') {
-        bodyHtml = `
-          <div class="max-w-3xl mx-auto space-y-5">
-            <div class="flex items-center justify-between border-b border-white/10 pb-3">
-              <div>
-                <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">${escapeHtml(sectionBadge(item.chapter))}</span>
-                <h3 class="text-xl font-bold text-white">${escapeHtml(item.chapter.title)}</h3>
-              </div>
-              <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">Página ${item.page.page_number}</span>
-            </div>
-            <div class="text-slate-100 leading-relaxed whitespace-pre-wrap text-[15px] min-h-[260px]">${escapeHtml(
-              item.page.content || '(Página sem conteúdo)'
-            )}</div>
-          </div>
-        `;
-      }
-    }
-
-    return `
-      <div class="rounded-2xl bg-slate-900/80 border border-white/10 p-5 md:p-7 space-y-6">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-          <div class="flex items-center gap-3">
-            <button data-action="close-reader" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
-              ← ${fromStudio ? 'Voltar ao Estúdio' : 'Voltar à Biblioteca'}
-            </button>
-            ${
-              fromStudio
-                ? `<span class="text-xs px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/30">Pré-visualização como Leitor</span>`
-                : ''
-            }
-          </div>
-          ${
-            currentIndex >= 0
-              ? `<button data-action="reader-jump" data-index="-1" class="text-xs text-cyan-300 hover:text-cyan-200 underline underline-offset-4">Ver Capa & Sumário</button>`
-              : ''
-          }
-        </div>
-
-        ${bodyHtml}
-
-        ${
-          currentIndex >= 0
-            ? `<div class="flex items-center justify-between pt-4 border-t border-white/10">
-                 <button data-action="reader-prev" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm transition">
-                   ← ${currentIndex === 0 ? 'Capa e Sumário' : 'Página anterior'}
-                 </button>
-                 <span class="text-xs text-slate-400">${currentIndex + 1} / ${totalSlides}</span>
-                 <button data-action="reader-next" ${currentIndex >= totalSlides - 1 ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-sm transition ${
-                   currentIndex >= totalSlides - 1 ? 'opacity-40 cursor-not-allowed' : ''
-                 }">
-                   Próxima página →
-                 </button>
-               </div>`
-            : ''
-        }
-      </div>
-    `;
-  }
-
-  /* ===========================
-     CRIAR NOVO LIVRO (ESTÚDIO OU PDF)
-     =========================== */
-
-  function renderCreateBookForm() {
-    const isTech = isTechnicalCategory(state.createCategory);
-    const isPdf = state.createSourceType === 'pdf';
-
-    return `
-      <form id="form-create-book" class="rounded-2xl bg-slate-900/80 border border-cyan-400/30 p-5 space-y-4 max-w-2xl">
-        <div class="flex items-center justify-between">
-          <h3 class="text-lg font-bold text-white">Nova Obra na Nuvem</h3>
-          <button type="button" data-action="toggle-create-form" class="text-xs text-slate-400 hover:text-white">Cancelar</button>
-        </div>
-
-        <!-- Escolha de Formato -->
-        <div class="grid grid-cols-2 gap-2.5">
-          <button type="button" data-action="set-create-source" data-source="studio" class="p-3 rounded-xl border text-left transition ${
-            !isPdf ? 'border-cyan-400 bg-cyan-500/15 text-white' : 'border-white/10 bg-slate-950/60 text-slate-400 hover:text-white'
-          }">
-            <strong class="block text-xs">Escrever no Estúdio</strong>
-            <span class="text-[11px] opacity-80">Capítulos, Introdução e páginas online</span>
-          </button>
-          <button type="button" data-action="set-create-source" data-source="pdf" class="p-3 rounded-xl border text-left transition ${
-            isPdf ? 'border-cyan-400 bg-cyan-500/15 text-white' : 'border-white/10 bg-slate-950/60 text-slate-400 hover:text-white'
-          }">
-            <strong class="block text-xs">Enviar Livro Pronto (PDF)</strong>
-            <span class="text-[11px] opacity-80">Subir arquivo PDF até 30 MB</span>
-          </button>
-        </div>
-
-        <div class="space-y-3">
-          <div>
-            <label class="block text-xs text-slate-300 mb-1">Título do Livro *</label>
-            <input name="title" required placeholder="Ex.: Fundamentos de Engenharia de Sistemas" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400" />
-          </div>
-          <div>
-            <label class="block text-xs text-slate-300 mb-1">Subtítulo (opcional)</label>
-            <input name="subtitle" placeholder="Ex.: Uma abordagem prática do conceito à arquitetura" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400" />
-          </div>
-          <div>
-            <label class="block text-xs text-slate-300 mb-1">Área / Categoria *</label>
-            <select name="category" id="create-book-category" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
-              ${ALL_CATEGORIES.map(
-                (cat) => `<option value="${escapeHtml(cat)}" ${state.createCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
-              ).join('')}
-            </select>
-          </div>
-
-          ${
-            isPdf
-              ? `<div class="rounded-xl bg-slate-950/80 border border-cyan-500/25 p-4 space-y-3">
-                   <div>
-                     <label class="block text-xs text-cyan-200 font-medium mb-1">Arquivo PDF da Obra * (máx. 30 MB)</label>
-                     <input name="pdf_file" type="file" accept="application/pdf,.pdf" required class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:bg-cyan-400 file:text-slate-950 file:font-semibold hover:file:bg-cyan-300" />
-                   </div>
-                   <div>
-                     <label class="block text-xs text-slate-300 mb-1">Declaração de Direitos Autorais *</label>
-                     <select name="copyright_declaration" required class="w-full bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
-                       <option value="original_author">Sou o autor original desta obra</option>
-                       <option value="licensed">Tenho autorização / licença do titular para publicar</option>
-                       <option value="public_domain">Obra em Domínio Público ou licença aberta (Creative Commons)</option>
-                     </select>
-                   </div>
-                   <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                     <input type="checkbox" name="allow_download" class="accent-cyan-400" />
-                     <span>Permitir que leitores baixem o arquivo PDF (se desmarcado, fica somente leitura online)</span>
-                   </label>
-                 </div>`
-              : ''
-          }
-
-          ${
-            isTech
-              ? `<div class="rounded-xl bg-indigo-950/60 border border-indigo-400/30 p-3.5 text-xs text-indigo-100 leading-relaxed">
-                   Área técnica/acadêmica: informe sua formação. A obra entra inicialmente como <strong>Publicação Independente (Não Revisada por Pares)</strong>${
-                     !isPdf ? ', exige pelo menos 1 fonte em <strong>Referências</strong> para publicar,' : ''
-                   } e recebe o <strong>Selo Editorial EloLume + Destaque</strong> ao atingir 5 endossos de especialistas verificados.
-                 </div>
-
-                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                   <div>
-                     <label class="block text-xs text-slate-300 mb-1">Formação na área *</label>
-                     <select name="author_study_status" id="create-study-status" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
-                       <option value="cursando" ${state.createStudyStatus === 'cursando' ? 'selected' : ''}>Em andamento (Cursando)</option>
-                       <option value="formado" ${state.createStudyStatus === 'formado' ? 'selected' : ''}>Formado (Concluído)</option>
-                     </select>
-                   </div>
-                   <div>
-                     <label class="block text-xs text-slate-300 mb-1">${state.createStudyStatus === 'cursando' ? 'Nível em andamento *' : 'Titulação *'}</label>
-                     <select name="author_qualification" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
-                       ${
-                         state.createStudyStatus === 'cursando'
-                           ? ['Graduação', 'Pós-graduação / Especialização', 'Mestrado', 'Doutorado']
-                               .map((opt) => `<option value="${opt}">${opt}</option>`)
-                               .join('')
-                           : ['Graduado', 'Especialista (Pós-graduado)', 'Mestre', 'Doutor (PhD)', 'Professor Universitário']
-                               .map((opt) => `<option value="${opt}">${opt}</option>`)
-                               .join('')
-                       }
-                     </select>
-                   </div>
-                 </div>
-
-                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                   <div>
-                     <label class="block text-xs text-slate-300 mb-1">${state.createStudyStatus === 'cursando' ? 'Curso *' : 'Curso / Especialização *'}</label>
-                     <input name="author_course" required placeholder="Ex.: Engenharia da Computação" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
-                   </div>
-                   <div>
-                     <label class="block text-xs text-slate-300 mb-1">Instituição *</label>
-                     <input name="author_institution" required placeholder="Ex.: Universidade São Judas Tadeu" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
-                   </div>
-                 </div>
-
-                 ${
-                   state.createStudyStatus === 'formado'
-                     ? `<div>
-                          <label class="block text-xs text-slate-300 mb-1">Registro profissional ou acadêmico (opcional)</label>
-                          <input name="author_registry" placeholder="Ex.: CREA, CRM, OAB, Lattes ou ORCID" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
-                        </div>`
-                     : ''
-                 }`
-              : `<div class="rounded-xl bg-emerald-950/40 border border-emerald-400/25 p-3 text-xs text-emerald-100">
-                   Categoria livre: não exige declaração de formação acadêmica nem endossos para publicar.
-                 </div>`
-          }
-
-          <div>
-            <label class="block text-xs text-slate-300 mb-1">Sinopse (opcional)</label>
-            <textarea name="synopsis" rows="3" placeholder="Sobre o que é esta obra?" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"></textarea>
-          </div>
-        </div>
-
-        <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition">
-          ${isPdf ? 'Enviar PDF e Criar Obra' : 'Criar Livro na Nuvem'}
-        </button>
-      </form>
-    `;
-  }
-
-  function renderStudioBookList() {
-    if (!state.user) {
-      return `
-        <div class="rounded-2xl bg-slate-900/70 border border-white/10 p-8 text-center space-y-3">
-          <h3 class="text-lg font-bold text-white">Entre na sua conta para abrir o Estúdio do Autor</h3>
-          <p class="text-sm text-slate-400">Seus rascunhos, PDFs, capítulos, capa e referências ficam sincronizados com segurança na nuvem.</p>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 class="text-lg font-bold text-white">Meus Livros</h3>
-            <p class="text-xs text-slate-400">Escreva no Estúdio ou suba obras prontas em PDF para a Biblioteca Viva.</p>
-          </div>
-          <button data-action="toggle-create-form" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition">
-            + Novo Livro
-          </button>
-        </div>
-
-        ${state.showCreateForm ? renderCreateBookForm() : ''}
-
-        ${
-          state.loading
-            ? `<div class="text-center py-10 text-slate-400 text-sm">Carregando seus livros...</div>`
-            : state.myBooks.length === 0
-            ? `<div class="rounded-2xl bg-slate-900/55 border border-white/10 p-10 text-center space-y-2">
-                 <p class="text-slate-200 font-medium">Você ainda não criou nenhum livro.</p>
-                 <p class="text-xs text-slate-400">Clique em <strong>+ Novo Livro</strong> para escrever ou subir um PDF.</p>
-               </div>`
-            : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                 ${state.myBooks
-                   .map(
-                     (book) => `
-                       <div class="rounded-2xl bg-slate-900/75 border border-white/10 p-4 flex flex-col gap-3 hover:border-cyan-400/40 transition">
-                         ${renderBookCoverHtml(book, getAuthorDisplayName(book), true)}
-                         <div class="flex flex-wrap gap-1.5">${renderSealBadge(book)}</div>
-                         <div class="flex items-center gap-2 mt-auto pt-1">
-                           <button data-action="open-studio-book" data-book-id="${book.id}" class="flex-1 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-sm font-medium transition">
-                             Abrir Estúdio
-                           </button>
-                           <button data-action="delete-book" data-book-id="${book.id}" title="Excluir livro" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-400/25 text-xs transition">
-                             Excluir
-                           </button>
-                         </div>
-                       </div>
-                     `
-                   )
-                   .join('')}
-               </div>`
-        }
-      </div>
-    `;
-  }
-
-  /* ===========================
-     ESTÚDIO DO LIVRO ABERTO
-     =========================== */
-
-  function renderStudioSidebar() {
-    const book = state.activeBook;
-    const isPdf = book.source_type === 'pdf';
-    const refsCount = state.structure.references.length;
-    const refRequired = !isPdf && Boolean(book.requires_endorsement);
-
-    if (isPdf) {
-      return `
-        <aside class="lg:col-span-4 rounded-2xl bg-slate-900/75 border border-white/10 p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Obra em PDF</span>
-            <span class="text-[11px] text-rose-300 font-semibold">PDF</span>
-          </div>
-
-          <button data-action="show-overview" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
-            state.studioView === 'overview' || state.studioView === 'editBook'
-              ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
-              : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/70'
-          }">
-            <span>Capa & Arquivo PDF</span>
-            <span class="text-[10px] text-cyan-300">Mesa</span>
-          </button>
-
-          <button data-action="show-references" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
-            state.studioView === 'references'
-              ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
-              : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/70'
-          }">
-            <span>Referências Clicáveis</span>
-            <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300">
-              ${refsCount > 0 ? `${refsCount} fonte(s)` : 'Opcional'}
-            </span>
-          </button>
-        </aside>
-      `;
-    }
-
-    const chapters = state.structure.chapters;
-    const preface = chapters.find((c) => c.section_type === 'preface' || c.chapter_number === -1);
-    const intro = chapters.find((c) => c.section_type === 'introduction' || c.chapter_number === 0);
-    const regularChapters = chapters.filter(
-      (c) => c.section_type === 'chapter' && c.chapter_number >= 1 && c.chapter_number < 9999
-    );
-    const conclusion = chapters.find((c) => c.section_type === 'conclusion' || c.chapter_number === 9999);
-
-    const renderSectionFolder = (ch) => {
-      const isSelected = state.studioView === 'editor' && state.activeChapterId === ch.id;
-
-      // Seção concluída e fora de edição: fica compacta e limpa na coluna
-      if (ch.is_finished && !isSelected) {
-        const firstPageId = ch.pages[0]?.id || '';
-        return `
-          <div class="rounded-xl border border-emerald-400/25 bg-emerald-950/20 px-3 py-2.5 flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <span class="text-[11px] font-semibold text-emerald-300">${escapeHtml(sectionBadge(ch))} ✓</span>
-              <p class="text-xs font-medium text-white truncate" title="${escapeHtml(ch.title)}">${escapeHtml(ch.title)}</p>
-              <span class="text-[10px] text-slate-400">${ch.pages.length} página(s) concluída(s)</span>
-            </div>
-            <button data-action="select-page" data-chapter-id="${ch.id}" data-page-id="${firstPageId}" class="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-[11px] font-medium shrink-0 transition">
-              Editar
-            </button>
-          </div>
-        `;
-      }
-
-      return `
-        <div class="rounded-xl border ${isSelected ? 'border-cyan-400/50 bg-slate-800/80' : 'border-white/10 bg-slate-950/60'} p-2.5 space-y-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="min-w-0">
-              <span class="text-[11px] font-semibold ${ch.is_finished ? 'text-emerald-300' : 'text-cyan-300'}">
-                ${escapeHtml(sectionBadge(ch))} ${ch.is_finished ? '✓' : ''}
-              </span>
-              <p class="text-xs font-medium text-white truncate" title="${escapeHtml(ch.title)}">${escapeHtml(ch.title)}</p>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button data-action="rename-chapter" data-chapter-id="${ch.id}" title="Renomear seção" class="p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white text-xs">✎</button>
-              <button data-action="delete-chapter" data-chapter-id="${ch.id}" title="Excluir seção" class="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 text-xs">✕</button>
-            </div>
-          </div>
-
-          <div class="space-y-1 pl-2 border-l border-white/10">
-            ${ch.pages
-              .map(
-                (pg) => `
-                  <button
-                    data-action="select-page"
-                    data-chapter-id="${ch.id}"
-                    data-page-id="${pg.id}"
-                    class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition ${
-                      state.studioView === 'editor' && state.activePageId === pg.id
-                        ? 'bg-cyan-500/25 text-cyan-100 font-medium'
-                        : 'text-slate-300 hover:bg-white/5'
-                    }"
-                  >
-                    <span>Página ${pg.page_number}</span>
-                    <span class="text-[10px] text-slate-400">${countWords(pg.content)} pal.</span>
-                  </button>
-                `
-              )
-              .join('')}
-            <button data-action="add-page" data-chapter-id="${ch.id}" class="w-full text-left px-2.5 py-1 text-xs text-cyan-300 hover:text-cyan-200 transition">
-              + Nova Página
-            </button>
-          </div>
-        </div>
-      `;
-    };
-
-    return `
-      <aside class="lg:col-span-4 rounded-2xl bg-slate-900/75 border border-white/10 p-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Estrutura do Livro</span>
-          <span class="text-[11px] text-slate-400">${state.structure.pages.length} pág.</span>
-        </div>
-
-        <button data-action="show-overview" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
-          state.studioView === 'overview' || state.studioView === 'editBook'
-            ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
-            : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/70'
-        }">
-          <span>Capa / Folha de Rosto</span>
-          <span class="text-[10px] text-cyan-300">Mesa</span>
-        </button>
-
-        ${
-          preface
-            ? renderSectionFolder(preface)
-            : `<button data-action="create-fixed-section" data-section="preface" class="w-full text-left px-3 py-2 rounded-xl border border-dashed border-white/15 hover:border-cyan-400/40 text-xs text-slate-300 hover:text-cyan-200 transition">
-                 + Dedicatória / Prefácio <span class="text-slate-500">(opcional)</span>
-               </button>`
-        }
-
-        ${
-          intro
-            ? renderSectionFolder(intro)
-            : `<button data-action="create-fixed-section" data-section="introduction" class="w-full text-left px-3 py-2.5 rounded-xl border border-dashed border-cyan-400/40 bg-cyan-500/5 hover:bg-cyan-500/15 text-xs text-cyan-200 font-medium transition">
-                 + Criar Introdução
-               </button>`
-        }
-
-        <div class="space-y-2 pt-1">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Capítulos</span>
-            <span class="text-[11px] text-slate-400">${regularChapters.length} cap.</span>
-          </div>
-          ${regularChapters.map(renderSectionFolder).join('')}
-          <form id="form-add-chapter" class="flex gap-1.5 pt-1">
-            <input name="chapter_title" placeholder="Título do novo capítulo..." class="flex-1 min-w-0 bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
-            <button type="submit" class="px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs shrink-0 transition">+ Cap.</button>
-          </form>
-        </div>
-
-        ${
-          conclusion
-            ? renderSectionFolder(conclusion)
-            : `<button data-action="create-fixed-section" data-section="conclusion" class="w-full text-left px-3 py-2 rounded-xl border border-dashed border-white/15 hover:border-cyan-400/40 text-xs text-slate-300 hover:text-cyan-200 transition">
-                 + Conclusão <span class="text-slate-500">(opcional)</span>
-               </button>`
-        }
-
-        <button data-action="show-references" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
-          state.studioView === 'references'
-            ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
-            : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/70'
-        }">
-          <span>Referências / Bibliografia</span>
-          <span class="text-[10px] px-2 py-0.5 rounded-full ${
-            refRequired && refsCount === 0
-              ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-              : 'bg-slate-800 text-cyan-300'
-          }">
-            ${refsCount > 0 ? `${refsCount} fonte(s)` : refRequired ? 'Obrigatória' : 'Opcional'}
-          </span>
-        </button>
-      </aside>
-    `;
-  }
-
-  function renderStudioOverviewPanel() {
-    const book = state.activeBook;
-    const isPdf = book.source_type === 'pdf';
-    const chapters = state.structure.chapters;
-    const totalPages = state.structure.pages.length;
-    const totalWords = state.structure.pages.reduce((acc, p) => acc + countWords(p.content), 0);
-    const finishedCount = chapters.filter((c) => c.is_finished).length;
-    const intro = chapters.find((c) => c.section_type === 'introduction' || c.chapter_number === 0);
-    const firstWritablePage = state.structure.pages[state.structure.pages.length - 1] || null;
-
-    return `
-      <div class="space-y-5">
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-          <div class="md:col-span-5 space-y-3">
-            ${renderBookCoverHtml(book, getAuthorDisplayName(book), false)}
-
-            <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Estilo da Capa</span>
-                ${
-                  book.cover_url
-                    ? `<button data-action="remove-cover" class="text-[11px] text-rose-300 hover:text-rose-200">Usar capa automática</button>`
-                    : ''
-                }
-              </div>
-              <div class="flex items-center gap-2 flex-wrap">
-                ${Object.entries(COVER_THEMES)
-                  .map(
-                    ([key, t]) => `
-                      <button
-                        data-action="set-cover-theme"
-                        data-theme="${key}"
-                        title="${t.label}"
-                        class="w-7 h-7 rounded-full border-2 transition ${
-                          book.cover_theme === key && !book.cover_url ? 'border-white scale-110' : 'border-white/20 hover:scale-105'
-                        }"
-                        style="background:${t.bg};"
-                      ></button>
-                    `
-                  )
-                  .join('')}
-              </div>
-              <label class="block w-full text-center py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer transition">
-                Subir imagem própria da capa (até 3 MB)
-                <input id="input-cover-upload" type="file" accept="image/*" class="hidden" />
-              </label>
-            </div>
-          </div>
-
-          <div class="md:col-span-7 space-y-4">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <h3 class="text-xl font-bold text-white">Mesa do Autor</h3>
-                <p class="text-xs text-slate-400">Tudo o que você salvar fica sincronizado na nuvem para continuar de qualquer aparelho.</p>
-              </div>
-              <button data-action="show-edit-book" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium shrink-0 transition">
-                ✎ Editar dados
-              </button>
-            </div>
-
-            ${
-              isPdf
-                ? `<div class="rounded-xl bg-slate-950/75 border border-cyan-500/25 p-4 space-y-3">
-                     <div class="flex items-center justify-between gap-2">
-                       <span class="text-xs font-semibold text-cyan-200">Arquivo PDF Vinculado</span>
-                       <span class="text-[11px] text-slate-400">${escapeHtml(formatBytes(book.pdf_size_bytes))}</span>
-                     </div>
-                     <p class="text-xs text-slate-200 truncate">${escapeHtml(book.pdf_filename || (book.pdf_url ? 'Arquivo PDF enviado' : 'Nenhum PDF enviado'))}</p>
-                     <div class="flex flex-wrap items-center gap-2 pt-1">
-                       <label class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer transition">
-                         ${book.pdf_url ? 'Trocar arquivo PDF' : 'Enviar arquivo PDF'}
-                         <input id="input-pdf-replace" type="file" accept="application/pdf,.pdf" class="hidden" />
-                       </label>
-                       <button data-action="toggle-allow-download" class="px-3.5 py-2 rounded-xl border text-xs font-medium transition ${
-                         book.allow_download
-                           ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35'
-                           : 'bg-slate-900 text-slate-300 border-white/15'
-                       }">
-                         Download: ${book.allow_download ? 'Liberado' : 'Somente leitura'}
-                       </button>
-                     </div>
-                   </div>
-
-                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                     <button data-action="preview-book" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-                       Abrir Leitor de PDF
-                     </button>
-                     <button data-action="show-references" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-cyan-200 font-medium text-xs border border-cyan-500/25 transition">
-                       Referências Clicáveis (${state.structure.references.length})
-                     </button>
-                   </div>`
-                : `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                     <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
-                       <span class="text-[11px] text-slate-400 block">Seções</span>
-                       <strong class="text-lg text-white">${finishedCount}/${chapters.length}</strong>
-                       <span class="text-[10px] text-emerald-300 block">finalizadas</span>
-                     </div>
-                     <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
-                       <span class="text-[11px] text-slate-400 block">Páginas</span>
-                       <strong class="text-lg text-white">${totalPages}</strong>
-                       <span class="text-[10px] text-slate-400 block">criadas</span>
-                     </div>
-                     <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
-                       <span class="text-[11px] text-slate-400 block">Palavras</span>
-                       <strong class="text-lg text-white">${totalWords}</strong>
-                       <span class="text-[10px] text-slate-400 block">escritas</span>
-                     </div>
-                     <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
-                       <span class="text-[11px] text-slate-400 block">Referências</span>
-                       <strong class="text-lg text-white">${state.structure.references.length}</strong>
-                       <span class="text-[10px] ${book.requires_endorsement && state.structure.references.length === 0 ? 'text-amber-300' : 'text-cyan-300'} block">
-                         ${book.requires_endorsement ? 'obrigatória' : 'opcional'}
-                       </span>
-                     </div>
-                   </div>
-
-                   <div class="space-y-2.5 pt-1">
-                     <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Ações rápidas</span>
-                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                       ${
-                         intro
-                           ? `<button data-action="select-page" data-chapter-id="${intro.id}" data-page-id="${intro.pages[0]?.id || ''}" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-                                Abrir Introdução
-                              </button>`
-                           : `<button data-action="create-fixed-section" data-section="introduction" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-                                Começar pela Introdução
-                              </button>`
-                       }
-
-                       ${
-                         firstWritablePage
-                           ? `<button data-action="select-page" data-chapter-id="${firstWritablePage.chapter_id}" data-page-id="${firstWritablePage.id}" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs border border-white/10 transition">
-                                Continuar de onde parou
-                              </button>`
-                           : `<button data-action="quick-create-chapter-1" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs border border-white/10 transition">
-                                Criar Capítulo 1
-                              </button>`
-                       }
-
-                       <button data-action="show-references" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-cyan-200 font-medium text-xs border border-cyan-500/25 transition">
-                         Gerenciar Referências (${state.structure.references.length})
-                       </button>
-
-                       <button data-action="preview-book" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-slate-200 font-medium text-xs border border-white/10 transition">
-                         Pré-visualizar como Leitor
-                       </button>
-                     </div>
-                   </div>`
-            }
-
-            <div class="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs text-slate-400">Quer contar para a comunidade sobre essa obra?</span>
-              <button data-action="share-progress-social" class="text-xs text-cyan-300 hover:text-cyan-200 font-medium underline underline-offset-4">
-                Compartilhar progresso no Social →
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderEditBookPanel() {
-    const book = state.activeBook;
-    return `
-      <form id="form-edit-book" class="space-y-4 max-w-xl">
-        <div class="flex items-center justify-between border-b border-white/10 pb-3">
-          <h3 class="text-lg font-bold text-white">Editar Dados do Livro</h3>
-          <button type="button" data-action="show-overview" class="text-xs text-slate-400 hover:text-white">Voltar</button>
-        </div>
-        <div>
-          <label class="block text-xs text-slate-300 mb-1">Título *</label>
-          <input name="title" required value="${escapeHtml(book.title)}" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
-        </div>
-        <div>
-          <label class="block text-xs text-slate-300 mb-1">Subtítulo</label>
-          <input name="subtitle" value="${escapeHtml(book.subtitle || '')}" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
-        </div>
-        <div>
-          <label class="block text-xs text-slate-300 mb-1">Sinopse</label>
-          <textarea name="synopsis" rows="4" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">${escapeHtml(book.synopsis || '')}</textarea>
-        </div>
-        <div class="flex gap-2">
-          <button type="submit" class="px-5 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition">Salvar Alterações</button>
-          <button type="button" data-action="show-overview" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm transition">Cancelar</button>
-        </div>
-      </form>
-    `;
-  }
-
-  function renderPageEditorPanel() {
-    const ch = getActiveChapter();
-    const pg = getActivePage();
-    if (!ch || !pg) return renderStudioOverviewPanel();
-
-    const pageIndex = ch.pages.findIndex((p) => p.id === pg.id);
-    const hasPrev = pageIndex > 0;
-    const hasNext = pageIndex >= 0 && pageIndex < ch.pages.length - 1;
-    const hasText = state.editorContent.trim().length > 0;
-
-    return `
-      <div class="flex flex-col h-full space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-          <div>
-            <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">${escapeHtml(sectionBadge(ch))} • Página ${pg.page_number} de ${ch.pages.length}</span>
-            <h3 class="text-lg font-bold text-white">${escapeHtml(ch.title)}</h3>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <span id="editor-save-status" class="text-xs px-2.5 py-1 rounded-full ${
-              state.isDirty
-                ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
-                : 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30'
-            }">
-              ${state.isDirty ? 'Alterações não salvas' : 'Salvo na nuvem ✓'}
-            </span>
-            <button
-              data-action="toggle-chapter-finished"
-              data-chapter-id="${ch.id}"
-              class="px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
-                ch.is_finished
-                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/30'
-                  : 'bg-slate-800 text-slate-200 border-white/15 hover:bg-slate-700'
-              }"
-            >
-              ${ch.is_finished ? 'Concluído ✓ (Reabrir)' : `Finalizar ${sectionBadge(ch)} ✓`}
-            </button>
-          </div>
-        </div>
-
-        <textarea
-          id="page-editor-textarea"
-          rows="14"
-          placeholder="Escreva aqui o conteúdo desta página..."
-          class="w-full flex-1 bg-slate-950/85 border border-white/15 rounded-2xl p-4 text-[15px] leading-relaxed text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400 resize-y"
-        >${escapeHtml(state.editorContent)}</textarea>
-
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
-          <div class="flex items-center gap-2">
-            ${
-              hasPrev
-                ? `<button data-action="prev-page" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
-                     ← Página anterior
-                   </button>`
-                : ''
-            }
-            <span id="editor-word-count" class="text-xs text-slate-400">${countWords(state.editorContent)} palavras</span>
-            ${
-              ch.pages.length > 1
-                ? `<button data-action="delete-page" data-page-id="${pg.id}" class="text-xs text-rose-400 hover:text-rose-300 ml-2">Excluir página</button>`
-                : ''
-            }
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button data-action="save-page" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-white/15 text-xs font-medium transition">
-              Salvar Página
-            </button>
-
-            ${
-              hasNext
-                ? `<button id="btn-next-or-create-page" data-mode="next" data-action="next-page" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-                     Próxima página →
-                   </button>`
-                : `<button id="btn-next-or-create-page" data-mode="create" data-action="save-and-create-next-page" ${
-                    hasText ? '' : 'disabled'
-                  } class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition ${
-                    hasText ? '' : 'opacity-45 cursor-not-allowed'
-                  }">
-                     Salvar e criar Próxima Página →
-                   </button>`
-            }
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderReferencesPanel() {
-    const book = state.activeBook;
-    const refs = state.structure.references;
-    const isRequired = book.source_type !== 'pdf' && Boolean(book.requires_endorsement);
-
-    return `
-      <div class="space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-          <div>
-            <h3 class="text-lg font-bold text-white">Referências / Bibliografia</h3>
-            <p class="text-xs text-slate-400">Adicione fontes e links clicáveis para que leitores e especialistas possam conferir sua pesquisa.</p>
-          </div>
-          <span class="text-xs px-2.5 py-1 rounded-full ${
-            isRequired ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30' : 'bg-slate-800 text-slate-300'
-          }">
-            ${isRequired ? 'Obrigatória para publicar' : 'Opcional neste formato'}
-          </span>
-        </div>
-
-        <form id="form-add-reference" class="rounded-2xl bg-slate-950/75 border border-white/10 p-4 space-y-3">
-          <div>
-            <label class="block text-xs text-slate-300 mb-1">Nome / Título da Fonte *</label>
-            <input name="ref_title" required placeholder="Ex.: Tanenbaum — Organização Estruturada de Computadores" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs text-slate-300 mb-1">Link da Fonte (URL, opcional)</label>
-              <input name="ref_url" placeholder="https://..." class="w-full bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
-            </div>
-            <div>
-              <label class="block text-xs text-slate-300 mb-1">Observação / Ano / Edição (opcional)</label>
-              <input name="ref_notes" placeholder="Ex.: 6ª edição, Cap. 3 (2013)" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400" />
-            </div>
-          </div>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-            + Adicionar Referência
-          </button>
-        </form>
-
-        <div class="space-y-2.5">
-          ${
-            refs.length === 0
-              ? `<p class="text-xs text-slate-400 text-center py-6 bg-slate-950/40 rounded-xl border border-white/10">Nenhuma referência adicionada ainda.</p>`
-              : refs
-                  .map((ref, idx) => {
-                    const link = safeUrl(ref.url);
-                    return `
-                      <div class="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 flex items-start justify-between gap-3">
-                        <div class="min-w-0 space-y-1">
-                          <div class="text-sm text-white font-medium">
-                            <span class="text-cyan-300 mr-1">${idx + 1}.</span>
-                            ${
-                              link
-                                ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="text-cyan-300 hover:text-cyan-200 underline underline-offset-4">${escapeHtml(ref.title)} ↗</a>`
-                                : escapeHtml(ref.title)
-                            }
-                          </div>
-                          ${ref.notes ? `<p class="text-xs text-slate-400">${escapeHtml(ref.notes)}</p>` : ''}
-                          ${link ? `<p class="text-[11px] text-slate-500 truncate">${escapeHtml(link)}</p>` : ''}
-                        </div>
-                        <button data-action="delete-reference" data-ref-id="${ref.id}" class="text-xs text-rose-400 hover:text-rose-300 shrink-0">Excluir</button>
-                      </div>
-                    `;
-                  })
-                  .join('')
-          }
-        </div>
-      </div>
-    `;
-  }
-
-  function renderTermsModal() {
-    if (!state.showTermsModal || !state.activeBook) return '';
-    const isPdf = state.activeBook.source_type === 'pdf';
-    return `
-      <div class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-        <form id="form-publish-terms" class="w-full max-w-lg rounded-2xl bg-slate-900 border border-cyan-400/35 p-6 space-y-4 shadow-2xl">
-          <div>
-            <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Termo Editorial EloLume (v1.0)</span>
-            <h3 class="text-xl font-bold text-white mt-1">Confirmar Publicação</h3>
-            <p class="text-xs text-slate-400 mt-1">Antes de publicar <strong>${escapeHtml(state.activeBook.title)}</strong> na Biblioteca Viva, confirme os compromissos abaixo:</p>
-          </div>
-
-          <div class="space-y-3 text-xs text-slate-200">
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
-              <span>${
-                isPdf
-                  ? 'Declaro que possuo os direitos autorais, licença válida ou que o PDF enviado é obra em Domínio Público / Creative Commons.'
-                  : 'Declaro que esta obra é original, de minha autoria e livre de plágio.'
-              }</span>
-            </label>
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
-              <span>Comprometo-me a citar fontes confiáveis sempre que apresentar fatos técnicos, científicos ou dados de terceiros.</span>
-            </label>
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
-              <span>Assumo responsabilidade integral pelo conteúdo publicado e compreendo que obras técnicas entram como <strong>Publicação Independente (Não Revisada por Pares)</strong> até conquistarem os endossos de especialistas verificados.</span>
-            </label>
-          </div>
-
-          <div class="flex items-center justify-end gap-2 pt-2">
-            <button type="button" data-action="close-terms" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Cancelar</button>
-            <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs">Assinar Termos e Publicar</button>
-          </div>
-        </form>
-      </div>
-    `;
-  }
-
-  function renderActiveStudioBook() {
-    const book = state.activeBook;
-    let rightPanel = '';
-    if (state.studioView === 'editor') rightPanel = renderPageEditorPanel();
-    else if (state.studioView === 'references') rightPanel = renderReferencesPanel();
-    else if (state.studioView === 'editBook') rightPanel = renderEditBookPanel();
-    else rightPanel = renderStudioOverviewPanel();
-
-    return `
-      <div class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/75 border border-white/10 rounded-2xl p-4">
-          <div class="flex items-center gap-3 min-w-0">
-            <button data-action="back-to-my-books" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium shrink-0 transition">
-              ← Meus Livros
-            </button>
-            <div class="min-w-0">
-              <h2 class="text-base md:text-lg font-bold text-white truncate">${escapeHtml(book.title)}</h2>
-              <p class="text-xs text-slate-400 truncate">
-                ${escapeHtml(
-                  [
-                    book.category,
-                    book.author_study_status === 'cursando' ? 'Cursando' : book.author_study_status === 'formado' ? 'Formado' : null,
-                    book.author_qualification,
-                    book.author_course,
-                    book.author_institution,
-                  ]
-                    .filter(Boolean)
-                    .join(' • ')
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            ${renderSealBadge(book)}
-            <button data-action="preview-book" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-white/10 transition">
-              ${book.source_type === 'pdf' ? 'Abrir PDF' : 'Pré-visualizar'}
-            </button>
-            ${
-              book.status !== 'published'
-                ? `<button data-action="open-publish" class="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition">
-                     Publicar Livro
-                   </button>`
-                : ''
-            }
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          ${renderStudioSidebar()}
-          <section class="lg:col-span-8 rounded-2xl bg-slate-900/75 border border-white/10 p-5 min-h-[460px]">
-            ${rightPanel}
-          </section>
-        </div>
-      </div>
-      ${renderTermsModal()}
-    `;
-  }
-
-  function render() {
-    stageElement.innerHTML = `
-      <div class="max-w-6xl mx-auto px-4 py-6 space-y-6">
-        <header class="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 class="text-2xl font-bold text-white">Mundo Editorial</h1>
-            <p class="text-xs text-slate-400">Biblioteca Viva e Estúdio do Autor conectados em tempo real.</p>
-          </div>
-
-          ${
-            !state.readerMode
-              ? `<div class="inline-flex rounded-xl bg-slate-900/80 border border-white/10 p-1">
-                   <button data-action="switch-tab" data-tab="biblioteca" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-                     state.tab === 'biblioteca' ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
-                   }">Biblioteca Viva</button>
-                   <button data-action="switch-tab" data-tab="estudio" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-                     state.tab === 'estudio' ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
-                   }">Estúdio do Autor</button>
-                 </div>`
-              : ''
-          }
-        </header>
-
-        ${
-          state.readerMode
-            ? renderReaderView()
-            : state.tab === 'biblioteca'
-            ? renderBibliotecaView()
-            : state.activeBook
-            ? renderActiveStudioBook()
-            : renderStudioBookList()
-        }
-      </div>
-    `;
-  }
-
-  /* ===========================
-     EVENTOS DELEGADOS
-     =========================== */
-
-  stageElement.addEventListener(
-    'click',
-    async (e) => {
-      const btn = e.target.closest('[data-action]');
-      if (!btn) return;
-      const action = btn.dataset.action;
-
-      if (action === 'switch-tab') {
-        const saved = await saveCurrentPageIfNeeded(true);
-        if (!saved) return;
-        state.tab = btn.dataset.tab;
-        if (state.tab === 'biblioteca') await loadBiblioteca();
-        else await loadMyBooks();
-        return;
-      }
-
-      if (action === 'set-create-source') {
-        state.createSourceType = btn.dataset.source === 'pdf' ? 'pdf' : 'studio';
-        render();
-        return;
-      }
-
-      if (action === 'read-published') {
-        const book = state.publishedBooks.find((b) => b.id === btn.dataset.bookId);
-        if (book) await openReader(book, false);
-        return;
-      }
-
-      if (action === 'close-reader') {
-        state.readerMode = null;
-        render();
-        return;
-      }
-
-      if (action === 'toggle-pdf-fullscreen' && state.readerMode) {
-        state.readerMode.pdfFullscreen = !state.readerMode.pdfFullscreen;
-        render();
-        return;
-      }
-
-      if (action === 'jump-pdf-page' && state.readerMode) {
-        const pg = Number(btn.dataset.page);
-        if (!Number.isNaN(pg) && pg >= 1) {
-          state.readerMode.pdfPage = pg;
-          render();
-        }
-        return;
-      }
-
-      if (action === 'delete-pdf-bookmark' && state.readerMode) {
-        try {
-          await db.deletePdfBookmark(btn.dataset.bmId);
-          state.readerMode.bookmarks = state.readerMode.bookmarks.filter(
-            (b) => b.id !== btn.dataset.bmId
-          );
-          render();
-          showToast('Marcador removido.', 'success');
-        } catch (err) {
-          showToast(err.message || 'Erro ao remover marcador.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'reader-jump') {
-        const idx = Number(btn.dataset.index);
-        if (!Number.isNaN(idx) && state.readerMode) {
-          state.readerMode.currentIndex = idx;
-          render();
-        }
-        return;
-      }
-
-      if (action === 'reader-prev' && state.readerMode) {
-        state.readerMode.currentIndex = Math.max(-1, state.readerMode.currentIndex - 1);
-        render();
-        return;
-      }
-
-      if (action === 'reader-next' && state.readerMode) {
-        state.readerMode.currentIndex = Math.min(
-          state.readerMode.flatPages.length - 1,
-          state.readerMode.currentIndex + 1
-        );
-        render();
-        return;
-      }
-
-      if (action === 'toggle-create-form') {
-        state.showCreateForm = !state.showCreateForm;
-        render();
-        return;
-      }
-
-      if (action === 'open-studio-book') {
-        const book = state.myBooks.find((b) => b.id === btn.dataset.bookId);
-        if (book) await openBookInStudio(book);
-        return;
-      }
-
-      if (action === 'delete-book') {
-        const book = state.myBooks.find((b) => b.id === btn.dataset.bookId);
-        if (!book) return;
-        if (!window.confirm(`Excluir o livro "${book.title}"?`)) return;
-        try {
-          await db.deleteBook(book.id);
-          showToast('Livro excluído.', 'success');
-          await loadMyBooks();
-        } catch (err) {
-          showToast(err.message || 'Erro ao excluir livro.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'back-to-my-books') {
-        const saved = await saveCurrentPageIfNeeded(true);
-        if (!saved) return;
-        state.activeBook = null;
-        await loadMyBooks();
-        return;
-      }
-
-      if (action === 'show-overview') {
-        const saved = await saveCurrentPageIfNeeded(true);
-        if (!saved) return;
-        state.studioView = 'overview';
-        render();
-        return;
-      }
-
-      if (action === 'show-edit-book') {
-        state.studioView = 'editBook';
-        render();
-        return;
-      }
-
-      if (action === 'show-references') {
-        const saved = await saveCurrentPageIfNeeded(true);
-        if (!saved) return;
-        state.studioView = 'references';
-        render();
-        return;
-      }
-
-      if (action === 'preview-book' && state.activeBook) {
-        await openReader(state.activeBook, true);
-        return;
-      }
-
-      if (action === 'toggle-allow-download' && state.activeBook) {
-        try {
-          state.activeBook = await db.updateBook(state.activeBook.id, {
-            allow_download: !state.activeBook.allow_download,
-          });
-          showToast(
-            state.activeBook.allow_download
-              ? 'Download liberado para leitores.'
-              : 'PDF configurado para somente leitura online.',
-            'success'
-          );
-          render();
-        } catch (err) {
-          showToast(err.message || 'Erro ao atualizar permissão de download.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'set-cover-theme' && state.activeBook) {
-        const theme = btn.dataset.theme;
-        try {
-          state.activeBook = await db.updateBook(state.activeBook.id, {
-            cover_theme: theme,
-            cover_url: null,
-          });
-          showToast('Tema da capa atualizado.', 'success');
-          render();
-        } catch (err) {
-          showToast(err.message || 'Erro ao atualizar tema da capa.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'remove-cover' && state.activeBook) {
-        try {
-          state.activeBook = await db.removeBookCover(state.activeBook.id);
-          showToast('Capa automática restaurada.', 'success');
-          render();
-        } catch (err) {
-          showToast(err.message || 'Erro ao remover capa.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'create-fixed-section') {
-        const sec = btn.dataset.section;
-        if (sec === 'preface') {
-          await createSectionWithFirstPage({
-            sectionType: 'preface',
-            title: 'Dedicatória / Prefácio',
-            chapterNumber: -1,
-          });
-        } else if (sec === 'introduction') {
-          await createSectionWithFirstPage({
-            sectionType: 'introduction',
-            title: 'Introdução',
-            chapterNumber: 0,
-          });
-        } else if (sec === 'conclusion') {
-          await createSectionWithFirstPage({
-            sectionType: 'conclusion',
-            title: 'Conclusão',
-            chapterNumber: 9999,
-          });
-        }
-        return;
-      }
-
-      if (action === 'quick-create-chapter-1') {
-        await createSectionWithFirstPage({
-          sectionType: 'chapter',
-          title: 'Capítulo 1',
-          chapterNumber: 1,
-        });
-        return;
-      }
-
-      if (action === 'select-page') {
-        const chId = btn.dataset.chapterId;
-        const pgId = btn.dataset.pageId;
-        if (chId && pgId) {
-          await openPageInEditor(chId, pgId);
-        } else if (chId) {
-          const page1 = await db.createPage({ chapterId: chId, pageNumber: 1, content: '' });
-          await refreshActiveStructure();
-          await openPageInEditor(chId, page1.id);
-        }
-        return;
-      }
-
-      if (action === 'add-page') {
-        const saved = await saveCurrentPageIfNeeded(true);
-        if (!saved) return;
-        const chId = btn.dataset.chapterId;
-        const ch = state.structure.chapters.find((c) => c.id === chId);
-        const nextNum = ch ? ch.pages.length + 1 : 1;
-        try {
-          const newPg = await db.createPage({ chapterId: chId, pageNumber: nextNum, content: '' });
-          await refreshActiveStructure();
-          await openPageInEditor(chId, newPg.id);
-        } catch (err) {
-          showToast(err.message || 'Erro ao criar página.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'rename-chapter') {
-        const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
-        if (!ch) return;
-        const newTitle = window.prompt('Novo título da seção:', ch.title);
-        if (!newTitle || !newTitle.trim()) return;
-        try {
-          await db.updateChapter(ch.id, { title: newTitle.trim() });
-          await refreshActiveStructure();
-          render();
-          showToast('Título atualizado.', 'success');
-        } catch (err) {
-          showToast(err.message || 'Erro ao renomear seção.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'delete-chapter') {
-        const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
-        if (!ch) return;
-        if (!window.confirm(`Excluir "${ch.title}" e todas as páginas dela?`)) return;
-        try {
-          await db.deleteChapter(ch.id);
-          if (state.activeChapterId === ch.id) {
-            state.activeChapterId = null;
-            state.activePageId = null;
-            state.isDirty = false;
-            state.studioView = 'overview';
-          }
-          await refreshActiveStructure();
-          render();
-          showToast('Seção excluída.', 'success');
-        } catch (err) {
-          showToast(err.message || 'Erro ao excluir seção.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'toggle-chapter-finished') {
-        const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
-        if (!ch) return;
-        const saved = await saveCurrentPageIfNeeded(true);
-        if (!saved) return;
-        const willFinish = !ch.is_finished;
-        try {
-          await db.setChapterFinished(ch.id, willFinish);
-          await refreshActiveStructure();
-          if (willFinish) {
-            state.activeChapterId = null;
-            state.activePageId = null;
-            state.editorContent = '';
-            state.isDirty = false;
-            state.studioView = 'overview';
-          }
-          render();
-          showToast(
-            willFinish
-              ? `${sectionBadge(ch)} finalizada e salva! Pronto para seguir para os capítulos.`
-              : `${sectionBadge(ch)} reaberta para edição.`,
-            'success'
-          );
-        } catch (err) {
-          showToast(err.message || 'Erro ao atualizar status da seção.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'save-page') {
-        await saveCurrentPageIfNeeded(false);
-        render();
-        return;
-      }
-
-      if (action === 'prev-page') {
-        const ch = getActiveChapter();
-        if (!ch) return;
-        const idx = ch.pages.findIndex((p) => p.id === state.activePageId);
-        if (idx > 0) await openPageInEditor(ch.id, ch.pages[idx - 1].id);
-        return;
-      }
-
-      if (action === 'next-page') {
-        const ch = getActiveChapter();
-        if (!ch) return;
-        const idx = ch.pages.findIndex((p) => p.id === state.activePageId);
-        if (idx >= 0 && idx < ch.pages.length - 1) {
-          await openPageInEditor(ch.id, ch.pages[idx + 1].id);
-        }
-        return;
-      }
-
-      if (action === 'save-and-create-next-page') {
-        if (!state.editorContent.trim()) return;
-        const ch = getActiveChapter();
-        if (!ch) return;
-        const saved = await saveCurrentPageIfNeeded(true);
-        if (!saved) return;
-        try {
-          const nextNum = ch.pages.length + 1;
-          const newPg = await db.createPage({ chapterId: ch.id, pageNumber: nextNum, content: '' });
-          await refreshActiveStructure();
-          await openPageInEditor(ch.id, newPg.id);
-        } catch (err) {
-          showToast(err.message || 'Erro ao criar próxima página.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'delete-page') {
-        const ch = getActiveChapter();
-        if (!ch) return;
-        if (!window.confirm('Excluir esta página?')) return;
-        try {
-          await db.deletePage(btn.dataset.pageId);
-          state.isDirty = false;
-          await refreshActiveStructure();
-          const updatedCh = state.structure.chapters.find((c) => c.id === ch.id);
-          if (updatedCh && updatedCh.pages.length > 0) {
-            await openPageInEditor(ch.id, updatedCh.pages[0].id);
-          } else {
-            state.activePageId = null;
-            state.studioView = 'overview';
-            render();
-          }
-          showToast('Página excluída.', 'success');
-        } catch (err) {
-          showToast(err.message || 'Erro ao excluir página.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'delete-reference') {
-        if (!window.confirm('Remover esta referência?')) return;
-        try {
-          await db.deleteBookReference(btn.dataset.refId);
-          await refreshActiveStructure();
-          render();
-          showToast('Referência removida.', 'success');
-        } catch (err) {
-          showToast(err.message || 'Erro ao remover referência.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'share-progress-social' && state.activeBook && state.user) {
-        try {
-          const desc =
-            state.activeBook.source_type === 'pdf'
-              ? `Acabei de preparar o livro em PDF "${state.activeBook.title}" (${state.activeBook.category}) no EloLume!`
-              : `Estou escrevendo a obra "${state.activeBook.title}" (${state.activeBook.category}) no Estúdio do Autor do EloLume — já são ${state.structure.pages.length} página(s) criadas!`;
-          await db.createPost({
-            authorId: state.user.id,
-            world: 'editorial',
-            content: desc,
-          });
-          showToast('Progresso compartilhado no Mundo Social!', 'success');
-        } catch (err) {
-          showToast(err.message || 'Não foi possível compartilhar agora.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'open-publish' && state.activeBook) {
-        const saved = await saveCurrentPageIfNeeded(true);
-        if (!saved) return;
-
-        if (state.activeBook.source_type === 'pdf') {
-          if (!state.activeBook.pdf_url) {
-            showToast('Envie o arquivo PDF da obra antes de publicar.', 'error');
-            return;
-          }
-        } else {
-          const hasWrittenPage = state.structure.pages.some((p) => (p.content || '').trim().length > 0);
-          if (!hasWrittenPage) {
-            showToast('Escreva pelo menos uma página com conteúdo antes de publicar.', 'error');
-            return;
-          }
-          if (state.activeBook.requires_endorsement && state.structure.references.length < 1) {
-            state.studioView = 'references';
-            render();
-            showToast('Livros técnicos escritos no Estúdio exigem pelo menos 1 fonte em Referências antes de publicar.', 'error');
-            return;
-          }
-        }
-
-        state.showTermsModal = true;
-        render();
-        return;
-      }
-
-      if (action === 'close-terms') {
-        state.showTermsModal = false;
-        render();
-        return;
-      }
-    },
-    { signal }
-  );
-
-  stageElement.addEventListener(
-    'input',
-    (e) => {
-      if (e.target.id === 'page-editor-textarea') {
-        state.editorContent = e.target.value;
-        state.isDirty = true;
-        updateSaveIndicator();
-        return;
-      }
-      if (e.target.id === 'bib-search') {
-        state.searchQuery = e.target.value;
-        loadBiblioteca();
-      }
-    },
-    { signal }
-  );
-
-  stageElement.addEventListener(
-    'change',
-    async (e) => {
-      if (e.target.id === 'bib-category') {
-        state.filterCategory = e.target.value;
-        await loadBiblioteca();
-        return;
-      }
-      if (e.target.id === 'create-book-category') {
-        state.createCategory = e.target.value;
-        render();
-        return;
-      }
-      if (e.target.id === 'create-study-status') {
-        state.createStudyStatus = e.target.value;
-        render();
-        return;
-      }
-      if (e.target.id === 'input-cover-upload' && state.activeBook && state.user) {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-          showToast('Enviando imagem da capa...', 'info');
-          const url = await db.uploadBookCover(state.user.id, state.activeBook.id, file);
-          state.activeBook = { ...state.activeBook, cover_url: url };
-          showToast('Capa atualizada com sucesso!', 'success');
-          render();
-        } catch (err) {
-          showToast(err.message || 'Erro ao enviar capa.', 'error');
-        }
-        return;
-      }
-      if (e.target.id === 'input-pdf-replace' && state.activeBook && state.user) {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-          showToast('Enviando novo PDF...', 'info');
-          state.activeBook = await db.uploadBookPdf(state.user.id, state.activeBook.id, file);
-          showToast('PDF atualizado com sucesso!', 'success');
-          render();
-        } catch (err) {
-          showToast(err.message || 'Erro ao enviar PDF.', 'error');
-        }
-      }
-    },
-    { signal }
-  );
-
-  stageElement.addEventListener(
-    'submit',
-    async (e) => {
-      e.preventDefault();
-
-      if (e.target.id === 'form-create-book') {
-        if (!state.user) return;
-        const fd = new FormData(e.target);
-        const category = fd.get('category');
-        const isTech = isTechnicalCategory(category);
-        const isPdf = state.createSourceType === 'pdf';
-        const pdfFile = isPdf ? fd.get('pdf_file') : null;
-
-        if (isPdf && (!pdfFile || !pdfFile.size)) {
-          showToast('Selecione um arquivo PDF válido.', 'error');
-          return;
-        }
-
-        try {
-          let created = await db.createBook({
-            authorId: state.user.id,
-            title: fd.get('title'),
-            subtitle: fd.get('subtitle') || '',
-            synopsis: fd.get('synopsis') || '',
-            category,
-            sourceType: isPdf ? 'pdf' : 'studio',
-            copyrightDeclaration: isPdf ? fd.get('copyright_declaration') : null,
-            allowDownload: isPdf ? Boolean(fd.get('allow_download')) : false,
-            authorStudyStatus: isTech ? fd.get('author_study_status') : null,
-            authorQualification: isTech ? fd.get('author_qualification') : null,
-            authorCourse: isTech ? fd.get('author_course') : null,
-            authorInstitution: isTech ? fd.get('author_institution') : null,
-            authorRegistry: isTech ? fd.get('author_registry') : null,
-            requiresEndorsement: isTech,
-            requiredEndorsements: isTech ? 5 : 0,
-          });
-
-          if (isPdf && pdfFile) {
-            showToast('Enviando PDF para a nuvem...', 'info');
-            created = await db.uploadBookPdf(state.user.id, created.id, pdfFile);
-          }
-
-          state.showCreateForm = false;
-          showToast(isPdf ? 'PDF enviado e obra criada!' : 'Livro criado na nuvem!', 'success');
-          await openBookInStudio(created);
-        } catch (err) {
-          showToast(err.message || 'Erro ao criar obra.', 'error');
-        }
-        return;
-      }
-
-      if (e.target.id === 'form-add-pdf-bookmark' && state.readerMode && state.user) {
-        const fd = new FormData(e.target);
-        const pageNumber = Number(fd.get('bm_page'));
-        const label = String(fd.get('bm_label') || '');
-        if (!pageNumber || pageNumber < 1) return;
-        try {
-          const bm = await db.createPdfBookmark({
-            userId: state.user.id,
-            bookId: state.readerMode.book.id,
-            pageNumber,
-            label,
-          });
-          state.readerMode.bookmarks = [...state.readerMode.bookmarks, bm].sort(
-            (a, b) => a.page_number - b.page_number
-          );
-          state.readerMode.pdfPage = pageNumber;
-          render();
-          showToast(`Marcador salvo na página ${pageNumber}!`, 'success');
-        } catch (err) {
-          showToast(err.message || 'Erro ao salvar marcador.', 'error');
-        }
-        return;
-      }
-
-      if (e.target.id === 'form-add-chapter' && state.activeBook) {
-        const fd = new FormData(e.target);
-        const title = String(fd.get('chapter_title') || '').trim();
-        if (!title) return;
-        const regularChapters = state.structure.chapters.filter(
-          (c) => c.section_type === 'chapter' && c.chapter_number >= 1 && c.chapter_number < 9999
-        );
-        const maxNum = regularChapters.reduce((m, c) => Math.max(m, c.chapter_number), 0);
-        await createSectionWithFirstPage({
-          sectionType: 'chapter',
-          title,
-          chapterNumber: maxNum + 1,
-        });
-        return;
-      }
-
-      if (e.target.id === 'form-edit-book' && state.activeBook) {
-        const fd = new FormData(e.target);
-        try {
-          state.activeBook = await db.updateBook(state.activeBook.id, {
-            title: String(fd.get('title') || '').trim(),
-            subtitle: String(fd.get('subtitle') || '').trim() || null,
-            synopsis: String(fd.get('synopsis') || '').trim() || null,
-          });
-          state.studioView = 'overview';
-          showToast('Dados do livro atualizados!', 'success');
-          render();
-        } catch (err) {
-          showToast(err.message || 'Erro ao atualizar dados.', 'error');
-        }
-        return;
-      }
-
-      if (e.target.id === 'form-add-reference' && state.activeBook) {
-        const fd = new FormData(e.target);
-        const title = String(fd.get('ref_title') || '').trim();
-        if (!title) return;
-        try {
-          await db.createBookReference({
-            bookId: state.activeBook.id,
-            title,
-            url: fd.get('ref_url'),
-            notes: fd.get('ref_notes'),
-            position: state.structure.references.length + 1,
-          });
-          await refreshActiveStructure();
-          render();
-          showToast('Referência adicionada!', 'success');
-        } catch (err) {
-          showToast(err.message || 'Erro ao adicionar referência.', 'error');
-        }
-        return;
-      }
-
-      if (e.target.id === 'form-publish-terms' && state.activeBook) {
-        try {
-          state.activeBook = await db.publishBookWithTerms(state.activeBook.id, {
-            termsVersion: 'v1.0',
-          });
-          state.showTermsModal = false;
-          showToast('Livro publicado na Biblioteca Viva!', 'success');
-          render();
-        } catch (err) {
-          showToast(err.message || 'Erro ao publicar livro.', 'error');
-        }
-      }
-    },
-    { signal }
-  );
-
-  let unsubscribe = null;
-  if (typeof store?.subscribe === 'function') {
-    unsubscribe = store.subscribe(() => {
-      const prevId = state.user?.id;
-      syncUserFromStore();
-      if (state.user?.id !== prevId && state.tab === 'estudio') {
-        loadMyBooks();
-      }
-    });
-  }
-
-  syncUserFromStore();
-  await loadBiblioteca();
-
-  return () => {
-    controller.abort();
-    if (typeof unsubscribe === 'function') unsubscribe();
+  return {
+    chapters: chapters.map((c) => ({
+      ...c,
+      pages: pagesByChapter.get(c.id) || [],
+    })),
+    pages,
+    references,
   };
 }
+
+export async function createPage({ chapterId, pageNumber, content = '' }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('chapter_pages')
+    .insert({
+      chapter_id: chapterId,
+      page_number: pageNumber,
+      content,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function updatePage(pageId, { content }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('chapter_pages')
+    .update({
+      content,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', pageId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePage(pageId) {
+  const client = ensureClient();
+  const { error } = await client.from('chapter_pages').delete().eq('id', pageId);
+  if (error) throw error;
+}
+
+/* ===========================
+   REFERÊNCIAS / BIBLIOGRAFIA
+   =========================== */
+
+export async function listBookReferences(bookId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('book_references')
+    .select('*')
+    .eq('book_id', bookId)
+    .order('position', { ascending: true })
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createBookReference({
+  bookId,
+  title,
+  url = null,
+  notes = null,
+  position = 1,
+}) {
+  const client = ensureClient();
+  let cleanUrl = url ? url.trim() : null;
+  if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+    cleanUrl = `https://${cleanUrl}`;
+  }
+
+  const { data, error } = await client
+    .from('book_references')
+    .insert({
+      book_id: bookId,
+      title: title.trim(),
+      url: cleanUrl,
+      notes: notes ? notes.trim() : null,
+      position,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteBookReference(referenceId) {
+  const client = ensureClient();
+  const { error } = await client.from('book_references').delete().eq('id', referenceId);
+  if (error) throw error;
+}
+
+/* ===========================
+   BIBLIOTECA PESSOAL, NOTAS & PROJETOS
+   =========================== */
+
+export async function listSavedBooks(userId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('saved_books')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function toggleSavedBook(userId, bookId) {
+  const client = ensureClient();
+  const { data: existing } = await client
+    .from('saved_books')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('book_id', bookId)
+    .maybeSingle();
+
+  if (existing) {
+    const { error } = await client.from('saved_books').delete().eq('id', existing.id);
+    if (error) throw error;
+    return { saved: false };
+  }
+
+  const { error } = await client
+    .from('saved_books')
+    .insert({ user_id: userId, book_id: bookId });
+  if (error) throw error;
+  return { saved: true };
+}
+
+export async function listNotes(userId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('notes')
+    .select('*')
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createNote({ userId, title, content, world = 'editorial' }) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('notes')
+    .insert({ user_id: userId, title, content, world })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteNote(noteId) {
+  const client = ensureClient();
+  const { error } = await client.from('notes').delete().eq('id', noteId);
+  if (error) throw error;
+}
+
+export async function listEduProjects({ world = null } = {}) {
+  const client = ensureClient();
+  let query = client
+    .from('edu_projects')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (world) query = query.eq('world', world);
+  const { data, error } = await query;
+  if (error) throw error;
+  return attachAuthorProfiles(data || [], 'author_id');
+}
+
+export async function createEduProject(payload) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('edu_projects')
+    .insert(payload)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteEduProject(projectId) {
+  const client = ensureClient();
+  const { error } = await client.from('edu_projects').delete().eq('id', projectId);
+  if (error) throw error;
+}
+
+export const db = {
+  getProfile,
+  updateProfile,
+  listNotifications,
+  markNotificationRead,
+  listPosts,
+  createPost,
+  deletePost,
+  listPublishedBooks,
+  listMyBooks,
+  getBook,
+  createBook,
+  updateBook,
+  deleteBook,
+  publishBookWithTerms,
+  uploadBookCover,
+  removeBookCover,
+  uploadBookPdf,
+  listPdfBookmarks,
+  createPdfBookmark,
+  deletePdfBookmark,
+  listChapters,
+  createChapter,
+  updateChapter,
+  setChapterFinished,
+  deleteChapter,
+  listPages,
+  listBookStructure,
+  createPage,
+  updatePage,
+  deletePage,
+  listBookReferences,
+  createBookReference,
+  deleteBookReference,
+  listSavedBooks,
+  toggleSavedBook,
+  listNotes,
+  createNote,
+  deleteNote,
+  listEduProjects,
+  createEduProject,
+  deleteEduProject,
+};
+
+export default db;
