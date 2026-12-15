@@ -67,6 +67,45 @@ export async function updateProfile(userId, patch) {
   return data;
 }
 
+
+export async function saveAuthorProfile(
+  userId,
+  {
+    fullName,
+    authorArea = null,
+    studyStatus = null,
+    qualification = null,
+    course = null,
+    institution = null,
+    registry = null,
+  }
+) {
+  const client = ensureClient();
+  const now = new Date().toISOString();
+  const patch = {
+    is_author: true,
+    author_area: authorArea || null,
+    author_study_status: studyStatus || null,
+    author_qualification: qualification || null,
+    author_course: course ? course.trim() : null,
+    author_institution: institution ? institution.trim() : null,
+    author_registry: registry ? registry.trim() : null,
+    author_terms_accepted_at: now,
+    updated_at: now,
+  };
+  if (fullName && fullName.trim()) {
+    patch.full_name = fullName.trim();
+  }
+  const { data, error } = await client
+    .from('profiles')
+    .update(patch)
+    .eq('id', userId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 export async function listNotifications(userId, limit = 20) {
   const client = ensureClient();
   const { data, error } = await client
@@ -675,6 +714,7 @@ export const db = {
   fetchMyProfile,
   fetchUnreadNotificationsCount,
   updateProfile,
+  saveAuthorProfile,
   listNotifications,
   markNotificationRead,
   listPosts,
