@@ -40,6 +40,21 @@ export async function getProfile(userId) {
   return data;
 }
 
+export async function fetchMyProfile(userId) {
+  return getProfile(userId);
+}
+
+export async function fetchUnreadNotificationsCount(userId) {
+  const client = ensureClient();
+  const { count, error } = await client
+    .from('notifications')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('is_read', false);
+  if (error) return 0;
+  return count || 0;
+}
+
 export async function updateProfile(userId, patch) {
   const client = ensureClient();
   const { data, error } = await client
@@ -442,7 +457,10 @@ export async function listPages(chapterId) {
 
 export async function listBookStructure(bookId) {
   const client = ensureClient();
-  const chapters = await listChapters(bookId);
+  const [chapters, references] = await Promise.all([
+    listChapters(bookId),
+    listBookReferences(bookId),
+  ]);
   const chapterIds = chapters.map((c) => c.id);
 
   let pages = [];
@@ -455,8 +473,6 @@ export async function listBookStructure(bookId) {
     if (error) throw error;
     pages = data || [];
   }
-
-  const references = await listBookReferences(bookId);
 
   const pagesByChapter = new Map();
   for (const p of pages) {
@@ -656,6 +672,8 @@ export async function deleteEduProject(projectId) {
 
 export const db = {
   getProfile,
+  fetchMyProfile,
+  fetchUnreadNotificationsCount,
   updateProfile,
   listNotifications,
   markNotificationRead,
