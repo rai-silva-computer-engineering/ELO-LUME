@@ -18,6 +18,12 @@ const TECHNICAL_CATEGORIES = [
 
 const ALL_CATEGORIES = [...TECHNICAL_CATEGORIES, ...FREE_CATEGORIES];
 
+const COPYRIGHT_LABELS = {
+  original_author: 'Autor Original',
+  licensed: 'Licenciado / Autorizado',
+  public_domain: 'Domínio Público / CC',
+};
+
 const COVER_THEMES = {
   cosmos: {
     label: 'Cosmos',
@@ -62,6 +68,13 @@ function safeUrl(url) {
   return '';
 }
 
+function formatBytes(bytes) {
+  const n = Number(bytes || 0);
+  if (!n) return '';
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function countWords(text) {
   const clean = String(text || '').trim();
   if (!clean) return 0;
@@ -83,11 +96,16 @@ function renderBookCoverHtml(book, authorName, compact = false) {
   const theme = COVER_THEMES[book.cover_theme] || COVER_THEMES.cosmos;
   const heightClass = compact ? 'h-48' : 'h-64';
   const titleSize = compact ? 'text-base' : 'text-xl';
+  const formatBadge =
+    book.source_type === 'pdf'
+      ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/85 text-white">PDF</span>`
+      : `<span class="text-[10px] font-semibold tracking-wider text-white/75">ELOLUME</span>`;
 
   if (book.cover_url) {
     return `
       <div class="relative ${heightClass} w-full rounded-xl overflow-hidden border border-white/15 shadow-lg bg-slate-950">
         <img src="${escapeHtml(book.cover_url)}" alt="Capa de ${escapeHtml(book.title)}" class="w-full h-full object-cover" />
+        <div class="absolute top-3 right-3">${formatBadge}</div>
         <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent flex flex-col justify-end p-4">
           <span class="text-[10px] uppercase tracking-widest text-cyan-300 font-semibold">${escapeHtml(book.category || 'Editorial')}</span>
           <h4 class="${titleSize} font-bold text-white leading-tight line-clamp-2">${escapeHtml(book.title)}</h4>
@@ -101,7 +119,7 @@ function renderBookCoverHtml(book, authorName, compact = false) {
     <div class="relative ${heightClass} w-full rounded-xl overflow-hidden border border-white/15 shadow-lg p-5 flex flex-col justify-between" style="background: ${theme.bg};">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[10px] uppercase tracking-widest px-2 py-0.5 rounded-full bg-black/35 text-white/90 border border-white/15">${escapeHtml(book.category || 'Editorial')}</span>
-        <span class="text-[10px] font-semibold tracking-wider text-white/75">ELOLUME</span>
+        ${formatBadge}
       </div>
       <div class="my-auto py-2">
         <h4 class="${titleSize} font-bold text-white leading-snug line-clamp-3">${escapeHtml(book.title)}</h4>
@@ -116,18 +134,35 @@ function renderBookCoverHtml(book, authorName, compact = false) {
 }
 
 function renderSealBadge(book) {
+  const badges = [];
   if (book.status !== 'published') {
-    return `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">Rascunho (Privado)</span>`;
-  }
-  if (book.is_featured) {
-    return `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/40 font-semibold">★ Selo Editorial EloLume • Em Destaque</span>`;
-  }
-  if (book.requires_endorsement) {
+    badges.push(
+      `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">Rascunho (Privado)</span>`
+    );
+  } else if (book.is_featured) {
+    badges.push(
+      `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/40 font-semibold">★ Selo Editorial EloLume • Em Destaque</span>`
+    );
+  } else if (book.requires_endorsement) {
     const count = book.endorsements_count || 0;
     const req = book.required_endorsements || 5;
-    return `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600/60">Publicação Independente • Não Revisada por Pares (${count}/${req} endossos)</span>`;
+    badges.push(
+      `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600/60">Publicação Independente • Não Revisada por Pares (${count}/${req} endossos)</span>`
+    );
+  } else {
+    badges.push(
+      `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">Publicado • Obra Livre</span>`
+    );
   }
-  return `<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">Publicado • Obra Livre</span>`;
+
+  if (book.source_type === 'pdf' && book.copyright_declaration) {
+    const label = COPYRIGHT_LABELS[book.copyright_declaration] || 'PDF';
+    badges.push(
+      `<span class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-200 border border-cyan-400/25">Direitos: ${escapeHtml(label)}</span>`
+    );
+  }
+
+  return badges.join(' ');
 }
 
 export async function mount(stageElement, { store, services } = {}) {
@@ -143,9 +178,10 @@ export async function mount(stageElement, { store, services } = {}) {
     publishedBooks: [],
     filterCategory: 'Todas',
     searchQuery: '',
-    readerMode: null,
+    readerMode: null, // null | { book, structure, flatPages, currentIndex, fromStudio, pdfPage, pdfFullscreen, bookmarks }
     myBooks: [],
     showCreateForm: false,
+    createSourceType: 'studio', // 'studio' | 'pdf'
     createCategory: TECHNICAL_CATEGORIES[0],
     createStudyStatus: 'cursando',
     activeBook: null,
@@ -185,7 +221,7 @@ export async function mount(stageElement, { store, services } = {}) {
     clearTimeout(container._timer);
     container._timer = setTimeout(() => {
       if (container) container.innerHTML = '';
-    }, 4000);
+    }, 4500);
   }
 
   function syncUserFromStore() {
@@ -366,18 +402,11 @@ export async function mount(stageElement, { store, services } = {}) {
     const list = [];
     for (const ch of structure.chapters) {
       for (const pg of ch.pages) {
-        list.push({
-          type: 'page',
-          chapter: ch,
-          page: pg,
-        });
+        list.push({ type: 'page', chapter: ch, page: pg });
       }
     }
     if (structure.references && structure.references.length > 0) {
-      list.push({
-        type: 'references',
-        references: structure.references,
-      });
+      list.push({ type: 'references', references: structure.references });
     }
     return list;
   }
@@ -390,18 +419,33 @@ export async function mount(stageElement, { store, services } = {}) {
     try {
       const structure = fromStudio ? state.structure : await db.listBookStructure(book.id);
       const flatPages = buildFlatReaderPages(structure);
+      let bookmarks = [];
+      if (book.source_type === 'pdf' && state.user) {
+        try {
+          bookmarks = await db.listPdfBookmarks(state.user.id, book.id);
+        } catch {
+          bookmarks = [];
+        }
+      }
       state.readerMode = {
         book,
         structure,
         flatPages,
         currentIndex: -1,
         fromStudio,
+        pdfPage: bookmarks[0]?.page_number || 1,
+        pdfFullscreen: false,
+        bookmarks,
       };
       render();
     } catch (err) {
       showToast(err.message || 'Erro ao abrir leitor.', 'error');
     }
   }
+
+  /* ===========================
+     BIBLIOTECA VIVA
+     =========================== */
 
   function renderBibliotecaView() {
     const cards = state.publishedBooks
@@ -420,7 +464,7 @@ export async function mount(stageElement, { store, services } = {}) {
                 : ''
             }
             <button data-action="read-published" data-book-id="${book.id}" class="mt-auto w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-sm font-medium transition">
-              Ler obra
+              ${book.source_type === 'pdf' ? 'Abrir PDF' : 'Ler obra'}
             </button>
           </article>
         `;
@@ -451,7 +495,7 @@ export async function mount(stageElement, { store, services } = {}) {
             : state.publishedBooks.length === 0
             ? `<div class="text-center py-14 rounded-2xl bg-slate-900/50 border border-white/10 space-y-2">
                  <p class="text-slate-200 font-medium">Nenhuma obra publicada encontrada nesse filtro.</p>
-                 <p class="text-xs text-slate-400">Publique sua primeira obra no Estúdio do Autor para inaugurá-la aqui.</p>
+                 <p class="text-xs text-slate-400">Publique sua primeira obra (no Estúdio ou em PDF) para inaugurá-la aqui.</p>
                </div>`
             : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${cards}</div>`
         }
@@ -459,7 +503,138 @@ export async function mount(stageElement, { store, services } = {}) {
     `;
   }
 
+  /* ===========================
+     LEITOR DE PDF INTEGRADO
+     =========================== */
+
+  function renderPdfReaderView() {
+    const { book, structure, fromStudio, pdfPage, pdfFullscreen, bookmarks } = state.readerMode;
+    const authorName = getAuthorDisplayName(book);
+    const pdfSafe = safeUrl(book.pdf_url);
+    const viewerUrl = pdfSafe
+      ? `${pdfSafe}#page=${pdfPage}&toolbar=${book.allow_download ? 1 : 0}&navpanes=0`
+      : '';
+
+    return `
+      <div class="${pdfFullscreen ? 'fixed inset-0 z-50 bg-slate-950 p-4 overflow-y-auto' : 'rounded-2xl bg-slate-900/80 border border-white/10 p-5 md:p-6'} space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div class="flex flex-wrap items-center gap-3">
+            <button data-action="close-reader" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
+              ← ${fromStudio ? 'Voltar ao Estúdio' : 'Voltar à Biblioteca'}
+            </button>
+            <div>
+              <h2 class="text-base md:text-lg font-bold text-white">${escapeHtml(book.title)}</h2>
+              <p class="text-xs text-slate-400">${escapeHtml(authorName)} • ${escapeHtml(book.category || 'Editorial')}</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button data-action="toggle-pdf-fullscreen" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-white/10 transition">
+              ${pdfFullscreen ? 'Sair da Tela Cheia' : 'Tela Cheia'}
+            </button>
+            ${
+              book.allow_download && pdfSafe
+                ? `<a href="${escapeHtml(pdfSafe)}" target="_blank" rel="noopener noreferrer" download class="px-3.5 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
+                     Baixar PDF
+                   </a>`
+                : `<span class="text-[11px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-white/10">Leitura online</span>`
+            }
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">${renderSealBadge(book)}</div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div class="lg:col-span-8">
+            ${
+              viewerUrl
+                ? `<div class="rounded-2xl overflow-hidden border border-white/15 bg-slate-950 shadow-xl">
+                     <iframe
+                       src="${escapeHtml(viewerUrl)}"
+                       title="Leitor de PDF — ${escapeHtml(book.title)}"
+                       class="w-full ${pdfFullscreen ? 'h-[78vh]' : 'h-[620px]'} bg-slate-950"
+                     ></iframe>
+                   </div>`
+                : `<div class="rounded-2xl bg-slate-950/70 border border-white/10 p-10 text-center text-sm text-slate-400">
+                     Nenhum arquivo PDF vinculado a esta obra ainda.
+                   </div>`
+            }
+          </div>
+
+          <aside class="lg:col-span-4 space-y-4">
+            <div class="rounded-2xl bg-slate-950/70 border border-white/10 p-4 space-y-3">
+              <h3 class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Marcadores de Página</h3>
+              ${
+                state.user
+                  ? `<form id="form-add-pdf-bookmark" class="space-y-2">
+                       <div class="flex gap-2">
+                         <input name="bm_page" type="number" min="1" value="${pdfPage}" required placeholder="Pág." class="w-20 bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs text-white" />
+                         <input name="bm_label" placeholder="Ex.: Parei aqui / Fórmula importante" class="flex-1 min-w-0 bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs text-white" />
+                       </div>
+                       <button type="submit" class="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/30 text-xs font-medium transition">
+                         + Salvar Marcador
+                       </button>
+                     </form>
+                     <div class="space-y-1.5 pt-1">
+                       ${
+                         bookmarks.length === 0
+                           ? `<p class="text-xs text-slate-500">Nenhum marcador salvo ainda.</p>`
+                           : bookmarks
+                               .map(
+                                 (bm) => `
+                                   <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-900/90 border border-white/10 text-xs">
+                                     <button data-action="jump-pdf-page" data-page="${bm.page_number}" class="text-left flex-1 min-w-0 text-slate-200 hover:text-cyan-300 truncate">
+                                       <strong class="text-cyan-300">Pág. ${bm.page_number}</strong>${bm.label ? ` — ${escapeHtml(bm.label)}` : ''}
+                                     </button>
+                                     <button data-action="delete-pdf-bookmark" data-bm-id="${bm.id}" class="text-rose-400 hover:text-rose-300 text-[11px] shrink-0">✕</button>
+                                   </div>
+                                 `
+                               )
+                               .join('')
+                       }
+                     </div>`
+                  : `<p class="text-xs text-slate-400">Entre na sua conta para salvar marcadores de página neste PDF.</p>`
+              }
+            </div>
+
+            ${
+              structure.references && structure.references.length > 0
+                ? `<div class="rounded-2xl bg-slate-950/70 border border-white/10 p-4 space-y-2.5">
+                     <h3 class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Referências Clicáveis</h3>
+                     <ul class="space-y-2">
+                       ${structure.references
+                         .map((ref) => {
+                           const link = safeUrl(ref.url);
+                           return `
+                             <li class="text-xs text-slate-300">
+                               ${
+                                 link
+                                   ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="text-cyan-300 hover:text-cyan-200 underline underline-offset-4">${escapeHtml(ref.title)} ↗</a>`
+                                   : escapeHtml(ref.title)
+                               }
+                             </li>
+                           `;
+                         })
+                         .join('')}
+                     </ul>
+                   </div>`
+                : ''
+            }
+          </aside>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ===========================
+     LEITOR DO ESTÚDIO (CAPÍTULOS)
+     =========================== */
+
   function renderReaderView() {
+    if (state.readerMode?.book?.source_type === 'pdf') {
+      return renderPdfReaderView();
+    }
+
     const { book, structure, flatPages, currentIndex, fromStudio } = state.readerMode;
     const authorName = getAuthorDisplayName(book);
     const totalSlides = flatPages.length;
@@ -636,13 +811,35 @@ export async function mount(stageElement, { store, services } = {}) {
     `;
   }
 
+  /* ===========================
+     CRIAR NOVO LIVRO (ESTÚDIO OU PDF)
+     =========================== */
+
   function renderCreateBookForm() {
     const isTech = isTechnicalCategory(state.createCategory);
+    const isPdf = state.createSourceType === 'pdf';
+
     return `
       <form id="form-create-book" class="rounded-2xl bg-slate-900/80 border border-cyan-400/30 p-5 space-y-4 max-w-2xl">
         <div class="flex items-center justify-between">
-          <h3 class="text-lg font-bold text-white">Novo Livro na Nuvem</h3>
+          <h3 class="text-lg font-bold text-white">Nova Obra na Nuvem</h3>
           <button type="button" data-action="toggle-create-form" class="text-xs text-slate-400 hover:text-white">Cancelar</button>
+        </div>
+
+        <!-- Escolha de Formato -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" data-action="set-create-source" data-source="studio" class="p-3 rounded-xl border text-left transition ${
+            !isPdf ? 'border-cyan-400 bg-cyan-500/15 text-white' : 'border-white/10 bg-slate-950/60 text-slate-400 hover:text-white'
+          }">
+            <strong class="block text-xs">Escrever no Estúdio</strong>
+            <span class="text-[11px] opacity-80">Capítulos, Introdução e páginas online</span>
+          </button>
+          <button type="button" data-action="set-create-source" data-source="pdf" class="p-3 rounded-xl border text-left transition ${
+            isPdf ? 'border-cyan-400 bg-cyan-500/15 text-white' : 'border-white/10 bg-slate-950/60 text-slate-400 hover:text-white'
+          }">
+            <strong class="block text-xs">Enviar Livro Pronto (PDF)</strong>
+            <span class="text-[11px] opacity-80">Subir arquivo PDF até 30 MB</span>
+          </button>
         </div>
 
         <div class="space-y-3">
@@ -664,9 +861,34 @@ export async function mount(stageElement, { store, services } = {}) {
           </div>
 
           ${
+            isPdf
+              ? `<div class="rounded-xl bg-slate-950/80 border border-cyan-500/25 p-4 space-y-3">
+                   <div>
+                     <label class="block text-xs text-cyan-200 font-medium mb-1">Arquivo PDF da Obra * (máx. 30 MB)</label>
+                     <input name="pdf_file" type="file" accept="application/pdf,.pdf" required class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:bg-cyan-400 file:text-slate-950 file:font-semibold hover:file:bg-cyan-300" />
+                   </div>
+                   <div>
+                     <label class="block text-xs text-slate-300 mb-1">Declaração de Direitos Autorais *</label>
+                     <select name="copyright_declaration" required class="w-full bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
+                       <option value="original_author">Sou o autor original desta obra</option>
+                       <option value="licensed">Tenho autorização / licença do titular para publicar</option>
+                       <option value="public_domain">Obra em Domínio Público ou licença aberta (Creative Commons)</option>
+                     </select>
+                   </div>
+                   <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                     <input type="checkbox" name="allow_download" class="accent-cyan-400" />
+                     <span>Permitir que leitores baixem o arquivo PDF (se desmarcado, fica somente leitura online)</span>
+                   </label>
+                 </div>`
+              : ''
+          }
+
+          ${
             isTech
               ? `<div class="rounded-xl bg-indigo-950/60 border border-indigo-400/30 p-3.5 text-xs text-indigo-100 leading-relaxed">
-                   Área técnica/acadêmica: informe sua formação. A obra entra inicialmente como <strong>Publicação Independente (Não Revisada por Pares)</strong>, exige pelo menos 1 fonte em <strong>Referências</strong> para publicar, e recebe o <strong>Selo Editorial EloLume + Destaque</strong> ao atingir 5 endossos de especialistas verificados.
+                   Área técnica/acadêmica: informe sua formação. A obra entra inicialmente como <strong>Publicação Independente (Não Revisada por Pares)</strong>${
+                     !isPdf ? ', exige pelo menos 1 fonte em <strong>Referências</strong> para publicar,' : ''
+                   } e recebe o <strong>Selo Editorial EloLume + Destaque</strong> ao atingir 5 endossos de especialistas verificados.
                  </div>
 
                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -724,7 +946,7 @@ export async function mount(stageElement, { store, services } = {}) {
         </div>
 
         <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition">
-          Criar Livro na Nuvem
+          ${isPdf ? 'Enviar PDF e Criar Obra' : 'Criar Livro na Nuvem'}
         </button>
       </form>
     `;
@@ -735,7 +957,7 @@ export async function mount(stageElement, { store, services } = {}) {
       return `
         <div class="rounded-2xl bg-slate-900/70 border border-white/10 p-8 text-center space-y-3">
           <h3 class="text-lg font-bold text-white">Entre na sua conta para abrir o Estúdio do Autor</h3>
-          <p class="text-sm text-slate-400">Seus rascunhos, capítulos, capa e referências ficam sincronizados com segurança na nuvem.</p>
+          <p class="text-sm text-slate-400">Seus rascunhos, PDFs, capítulos, capa e referências ficam sincronizados com segurança na nuvem.</p>
         </div>
       `;
     }
@@ -745,7 +967,7 @@ export async function mount(stageElement, { store, services } = {}) {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 class="text-lg font-bold text-white">Meus Livros</h3>
-            <p class="text-xs text-slate-400">Crie, organize seções, escreva página por página e publique na Biblioteca Viva.</p>
+            <p class="text-xs text-slate-400">Escreva no Estúdio ou suba obras prontas em PDF para a Biblioteca Viva.</p>
           </div>
           <button data-action="toggle-create-form" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition">
             + Novo Livro
@@ -760,7 +982,7 @@ export async function mount(stageElement, { store, services } = {}) {
             : state.myBooks.length === 0
             ? `<div class="rounded-2xl bg-slate-900/55 border border-white/10 p-10 text-center space-y-2">
                  <p class="text-slate-200 font-medium">Você ainda não criou nenhum livro.</p>
-                 <p class="text-xs text-slate-400">Clique em <strong>+ Novo Livro</strong> para começar sua obra.</p>
+                 <p class="text-xs text-slate-400">Clique em <strong>+ Novo Livro</strong> para escrever ou subir um PDF.</p>
                </div>`
             : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                  ${state.myBooks
@@ -787,8 +1009,47 @@ export async function mount(stageElement, { store, services } = {}) {
     `;
   }
 
+  /* ===========================
+     ESTÚDIO DO LIVRO ABERTO
+     =========================== */
+
   function renderStudioSidebar() {
     const book = state.activeBook;
+    const isPdf = book.source_type === 'pdf';
+    const refsCount = state.structure.references.length;
+    const refRequired = !isPdf && Boolean(book.requires_endorsement);
+
+    if (isPdf) {
+      return `
+        <aside class="lg:col-span-4 rounded-2xl bg-slate-900/75 border border-white/10 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Obra em PDF</span>
+            <span class="text-[11px] text-rose-300 font-semibold">PDF</span>
+          </div>
+
+          <button data-action="show-overview" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
+            state.studioView === 'overview' || state.studioView === 'editBook'
+              ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
+              : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/70'
+          }">
+            <span>Capa & Arquivo PDF</span>
+            <span class="text-[10px] text-cyan-300">Mesa</span>
+          </button>
+
+          <button data-action="show-references" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
+            state.studioView === 'references'
+              ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
+              : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/70'
+          }">
+            <span>Referências Clicáveis</span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300">
+              ${refsCount > 0 ? `${refsCount} fonte(s)` : 'Opcional'}
+            </span>
+          </button>
+        </aside>
+      `;
+    }
+
     const chapters = state.structure.chapters;
     const preface = chapters.find((c) => c.section_type === 'preface' || c.chapter_number === -1);
     const intro = chapters.find((c) => c.section_type === 'introduction' || c.chapter_number === 0);
@@ -796,8 +1057,6 @@ export async function mount(stageElement, { store, services } = {}) {
       (c) => c.section_type === 'chapter' && c.chapter_number >= 1 && c.chapter_number < 9999
     );
     const conclusion = chapters.find((c) => c.section_type === 'conclusion' || c.chapter_number === 9999);
-    const refsCount = state.structure.references.length;
-    const refRequired = Boolean(book.requires_endorsement);
 
     const renderSectionFolder = (ch) => {
       const isSelected = state.studioView === 'editor' && state.activeChapterId === ch.id;
@@ -916,6 +1175,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function renderStudioOverviewPanel() {
     const book = state.activeBook;
+    const isPdf = book.source_type === 'pdf';
     const chapters = state.structure.chapters;
     const totalPages = state.structure.pages.length;
     const totalWords = state.structure.pages.reduce((acc, p) => acc + countWords(p.content), 0);
@@ -973,63 +1233,95 @@ export async function mount(stageElement, { store, services } = {}) {
               </button>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
-                <span class="text-[11px] text-slate-400 block">Seções</span>
-                <strong class="text-lg text-white">${finishedCount}/${chapters.length}</strong>
-                <span class="text-[10px] text-emerald-300 block">finalizadas</span>
-              </div>
-              <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
-                <span class="text-[11px] text-slate-400 block">Páginas</span>
-                <strong class="text-lg text-white">${totalPages}</strong>
-                <span class="text-[10px] text-slate-400 block">criadas</span>
-              </div>
-              <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
-                <span class="text-[11px] text-slate-400 block">Palavras</span>
-                <strong class="text-lg text-white">${totalWords}</strong>
-                <span class="text-[10px] text-slate-400 block">escritas</span>
-              </div>
-              <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
-                <span class="text-[11px] text-slate-400 block">Referências</span>
-                <strong class="text-lg text-white">${state.structure.references.length}</strong>
-                <span class="text-[10px] ${book.requires_endorsement && state.structure.references.length === 0 ? 'text-amber-300' : 'text-cyan-300'} block">
-                  ${book.requires_endorsement ? 'obrigatória' : 'opcional'}
-                </span>
-              </div>
-            </div>
+            ${
+              isPdf
+                ? `<div class="rounded-xl bg-slate-950/75 border border-cyan-500/25 p-4 space-y-3">
+                     <div class="flex items-center justify-between gap-2">
+                       <span class="text-xs font-semibold text-cyan-200">Arquivo PDF Vinculado</span>
+                       <span class="text-[11px] text-slate-400">${escapeHtml(formatBytes(book.pdf_size_bytes))}</span>
+                     </div>
+                     <p class="text-xs text-slate-200 truncate">${escapeHtml(book.pdf_filename || (book.pdf_url ? 'Arquivo PDF enviado' : 'Nenhum PDF enviado'))}</p>
+                     <div class="flex flex-wrap items-center gap-2 pt-1">
+                       <label class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer transition">
+                         ${book.pdf_url ? 'Trocar arquivo PDF' : 'Enviar arquivo PDF'}
+                         <input id="input-pdf-replace" type="file" accept="application/pdf,.pdf" class="hidden" />
+                       </label>
+                       <button data-action="toggle-allow-download" class="px-3.5 py-2 rounded-xl border text-xs font-medium transition ${
+                         book.allow_download
+                           ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35'
+                           : 'bg-slate-900 text-slate-300 border-white/15'
+                       }">
+                         Download: ${book.allow_download ? 'Liberado' : 'Somente leitura'}
+                       </button>
+                     </div>
+                   </div>
 
-            <div class="space-y-2.5 pt-1">
-              <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Ações rápidas</span>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                ${
-                  intro
-                    ? `<button data-action="select-page" data-chapter-id="${intro.id}" data-page-id="${intro.pages[0]?.id || ''}" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-                         Abrir Introdução
-                       </button>`
-                    : `<button data-action="create-fixed-section" data-section="introduction" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-                         Começar pela Introdução
-                       </button>`
-                }
+                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                     <button data-action="preview-book" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
+                       Abrir Leitor de PDF
+                     </button>
+                     <button data-action="show-references" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-cyan-200 font-medium text-xs border border-cyan-500/25 transition">
+                       Referências Clicáveis (${state.structure.references.length})
+                     </button>
+                   </div>`
+                : `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                     <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
+                       <span class="text-[11px] text-slate-400 block">Seções</span>
+                       <strong class="text-lg text-white">${finishedCount}/${chapters.length}</strong>
+                       <span class="text-[10px] text-emerald-300 block">finalizadas</span>
+                     </div>
+                     <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
+                       <span class="text-[11px] text-slate-400 block">Páginas</span>
+                       <strong class="text-lg text-white">${totalPages}</strong>
+                       <span class="text-[10px] text-slate-400 block">criadas</span>
+                     </div>
+                     <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
+                       <span class="text-[11px] text-slate-400 block">Palavras</span>
+                       <strong class="text-lg text-white">${totalWords}</strong>
+                       <span class="text-[10px] text-slate-400 block">escritas</span>
+                     </div>
+                     <div class="rounded-xl bg-slate-950/70 border border-white/10 p-3">
+                       <span class="text-[11px] text-slate-400 block">Referências</span>
+                       <strong class="text-lg text-white">${state.structure.references.length}</strong>
+                       <span class="text-[10px] ${book.requires_endorsement && state.structure.references.length === 0 ? 'text-amber-300' : 'text-cyan-300'} block">
+                         ${book.requires_endorsement ? 'obrigatória' : 'opcional'}
+                       </span>
+                     </div>
+                   </div>
 
-                ${
-                  firstWritablePage
-                    ? `<button data-action="select-page" data-chapter-id="${firstWritablePage.chapter_id}" data-page-id="${firstWritablePage.id}" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs border border-white/10 transition">
-                         Continuar de onde parou
-                       </button>`
-                    : `<button data-action="quick-create-chapter-1" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs border border-white/10 transition">
-                         Criar Capítulo 1
-                       </button>`
-                }
+                   <div class="space-y-2.5 pt-1">
+                     <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Ações rápidas</span>
+                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                       ${
+                         intro
+                           ? `<button data-action="select-page" data-chapter-id="${intro.id}" data-page-id="${intro.pages[0]?.id || ''}" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
+                                Abrir Introdução
+                              </button>`
+                           : `<button data-action="create-fixed-section" data-section="introduction" class="py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
+                                Começar pela Introdução
+                              </button>`
+                       }
 
-                <button data-action="show-references" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-cyan-200 font-medium text-xs border border-cyan-500/25 transition">
-                  Gerenciar Referências (${state.structure.references.length})
-                </button>
+                       ${
+                         firstWritablePage
+                           ? `<button data-action="select-page" data-chapter-id="${firstWritablePage.chapter_id}" data-page-id="${firstWritablePage.id}" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs border border-white/10 transition">
+                                Continuar de onde parou
+                              </button>`
+                           : `<button data-action="quick-create-chapter-1" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs border border-white/10 transition">
+                                Criar Capítulo 1
+                              </button>`
+                       }
 
-                <button data-action="preview-book" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-slate-200 font-medium text-xs border border-white/10 transition">
-                  Pré-visualizar como Leitor
-                </button>
-              </div>
-            </div>
+                       <button data-action="show-references" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-cyan-200 font-medium text-xs border border-cyan-500/25 transition">
+                         Gerenciar Referências (${state.structure.references.length})
+                       </button>
+
+                       <button data-action="preview-book" class="py-2.5 px-4 rounded-xl bg-slate-950/80 hover:bg-slate-800 text-slate-200 font-medium text-xs border border-white/10 transition">
+                         Pré-visualizar como Leitor
+                       </button>
+                     </div>
+                   </div>`
+            }
 
             <div class="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs text-slate-400">Quer contar para a comunidade sobre essa obra?</span>
@@ -1161,7 +1453,7 @@ export async function mount(stageElement, { store, services } = {}) {
   function renderReferencesPanel() {
     const book = state.activeBook;
     const refs = state.structure.references;
-    const isRequired = Boolean(book.requires_endorsement);
+    const isRequired = book.source_type !== 'pdf' && Boolean(book.requires_endorsement);
 
     return `
       <div class="space-y-5">
@@ -1173,7 +1465,7 @@ export async function mount(stageElement, { store, services } = {}) {
           <span class="text-xs px-2.5 py-1 rounded-full ${
             isRequired ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30' : 'bg-slate-800 text-slate-300'
           }">
-            ${isRequired ? 'Obrigatória para publicar' : 'Opcional nesta categoria'}
+            ${isRequired ? 'Obrigatória para publicar' : 'Opcional neste formato'}
           </span>
         </div>
 
@@ -1231,6 +1523,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function renderTermsModal() {
     if (!state.showTermsModal || !state.activeBook) return '';
+    const isPdf = state.activeBook.source_type === 'pdf';
     return `
       <div class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
         <form id="form-publish-terms" class="w-full max-w-lg rounded-2xl bg-slate-900 border border-cyan-400/35 p-6 space-y-4 shadow-2xl">
@@ -1243,7 +1536,11 @@ export async function mount(stageElement, { store, services } = {}) {
           <div class="space-y-3 text-xs text-slate-200">
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
-              <span>Declaro que esta obra é original, de minha autoria e livre de plágio.</span>
+              <span>${
+                isPdf
+                  ? 'Declaro que possuo os direitos autorais, licença válida ou que o PDF enviado é obra em Domínio Público / Creative Commons.'
+                  : 'Declaro que esta obra é original, de minha autoria e livre de plágio.'
+              }</span>
             </label>
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
@@ -1300,7 +1597,7 @@ export async function mount(stageElement, { store, services } = {}) {
           <div class="flex flex-wrap items-center gap-2">
             ${renderSealBadge(book)}
             <button data-action="preview-book" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-white/10 transition">
-              Pré-visualizar
+              ${book.source_type === 'pdf' ? 'Abrir PDF' : 'Pré-visualizar'}
             </button>
             ${
               book.status !== 'published'
@@ -1359,6 +1656,10 @@ export async function mount(stageElement, { store, services } = {}) {
     `;
   }
 
+  /* ===========================
+     EVENTOS DELEGADOS
+     =========================== */
+
   stageElement.addEventListener(
     'click',
     async (e) => {
@@ -1375,6 +1676,12 @@ export async function mount(stageElement, { store, services } = {}) {
         return;
       }
 
+      if (action === 'set-create-source') {
+        state.createSourceType = btn.dataset.source === 'pdf' ? 'pdf' : 'studio';
+        render();
+        return;
+      }
+
       if (action === 'read-published') {
         const book = state.publishedBooks.find((b) => b.id === btn.dataset.bookId);
         if (book) await openReader(book, false);
@@ -1384,6 +1691,35 @@ export async function mount(stageElement, { store, services } = {}) {
       if (action === 'close-reader') {
         state.readerMode = null;
         render();
+        return;
+      }
+
+      if (action === 'toggle-pdf-fullscreen' && state.readerMode) {
+        state.readerMode.pdfFullscreen = !state.readerMode.pdfFullscreen;
+        render();
+        return;
+      }
+
+      if (action === 'jump-pdf-page' && state.readerMode) {
+        const pg = Number(btn.dataset.page);
+        if (!Number.isNaN(pg) && pg >= 1) {
+          state.readerMode.pdfPage = pg;
+          render();
+        }
+        return;
+      }
+
+      if (action === 'delete-pdf-bookmark' && state.readerMode) {
+        try {
+          await db.deletePdfBookmark(btn.dataset.bmId);
+          state.readerMode.bookmarks = state.readerMode.bookmarks.filter(
+            (b) => b.id !== btn.dataset.bmId
+          );
+          render();
+          showToast('Marcador removido.', 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao remover marcador.', 'error');
+        }
         return;
       }
 
@@ -1426,7 +1762,7 @@ export async function mount(stageElement, { store, services } = {}) {
       if (action === 'delete-book') {
         const book = state.myBooks.find((b) => b.id === btn.dataset.bookId);
         if (!book) return;
-        if (!window.confirm(`Excluir o livro "${book.title}" e todas as suas páginas?`)) return;
+        if (!window.confirm(`Excluir o livro "${book.title}"?`)) return;
         try {
           await db.deleteBook(book.id);
           showToast('Livro excluído.', 'success');
@@ -1469,6 +1805,24 @@ export async function mount(stageElement, { store, services } = {}) {
 
       if (action === 'preview-book' && state.activeBook) {
         await openReader(state.activeBook, true);
+        return;
+      }
+
+      if (action === 'toggle-allow-download' && state.activeBook) {
+        try {
+          state.activeBook = await db.updateBook(state.activeBook.id, {
+            allow_download: !state.activeBook.allow_download,
+          });
+          showToast(
+            state.activeBook.allow_download
+              ? 'Download liberado para leitores.'
+              : 'PDF configurado para somente leitura online.',
+            'success'
+          );
+          render();
+        } catch (err) {
+          showToast(err.message || 'Erro ao atualizar permissão de download.', 'error');
+        }
         return;
       }
 
@@ -1694,10 +2048,14 @@ export async function mount(stageElement, { store, services } = {}) {
 
       if (action === 'share-progress-social' && state.activeBook && state.user) {
         try {
+          const desc =
+            state.activeBook.source_type === 'pdf'
+              ? `Acabei de preparar o livro em PDF "${state.activeBook.title}" (${state.activeBook.category}) no EloLume!`
+              : `Estou escrevendo a obra "${state.activeBook.title}" (${state.activeBook.category}) no Estúdio do Autor do EloLume — já são ${state.structure.pages.length} página(s) criadas!`;
           await db.createPost({
             authorId: state.user.id,
             world: 'editorial',
-            content: `Estou escrevendo a obra "${state.activeBook.title}" (${state.activeBook.category}) no Estúdio do Autor do EloLume — já são ${state.structure.pages.length} página(s) criadas!`,
+            content: desc,
           });
           showToast('Progresso compartilhado no Mundo Social!', 'success');
         } catch (err) {
@@ -1710,17 +2068,23 @@ export async function mount(stageElement, { store, services } = {}) {
         const saved = await saveCurrentPageIfNeeded(true);
         if (!saved) return;
 
-        const hasWrittenPage = state.structure.pages.some((p) => (p.content || '').trim().length > 0);
-        if (!hasWrittenPage) {
-          showToast('Escreva pelo menos uma página com conteúdo antes de publicar.', 'error');
-          return;
-        }
-
-        if (state.activeBook.requires_endorsement && state.structure.references.length < 1) {
-          state.studioView = 'references';
-          render();
-          showToast('Livros técnicos exigem pelo menos 1 fonte em Referências antes de publicar.', 'error');
-          return;
+        if (state.activeBook.source_type === 'pdf') {
+          if (!state.activeBook.pdf_url) {
+            showToast('Envie o arquivo PDF da obra antes de publicar.', 'error');
+            return;
+          }
+        } else {
+          const hasWrittenPage = state.structure.pages.some((p) => (p.content || '').trim().length > 0);
+          if (!hasWrittenPage) {
+            showToast('Escreva pelo menos uma página com conteúdo antes de publicar.', 'error');
+            return;
+          }
+          if (state.activeBook.requires_endorsement && state.structure.references.length < 1) {
+            state.studioView = 'references';
+            render();
+            showToast('Livros técnicos escritos no Estúdio exigem pelo menos 1 fonte em Referências antes de publicar.', 'error');
+            return;
+          }
         }
 
         state.showTermsModal = true;
@@ -1784,6 +2148,19 @@ export async function mount(stageElement, { store, services } = {}) {
         } catch (err) {
           showToast(err.message || 'Erro ao enviar capa.', 'error');
         }
+        return;
+      }
+      if (e.target.id === 'input-pdf-replace' && state.activeBook && state.user) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          showToast('Enviando novo PDF...', 'info');
+          state.activeBook = await db.uploadBookPdf(state.user.id, state.activeBook.id, file);
+          showToast('PDF atualizado com sucesso!', 'success');
+          render();
+        } catch (err) {
+          showToast(err.message || 'Erro ao enviar PDF.', 'error');
+        }
       }
     },
     { signal }
@@ -1799,13 +2176,24 @@ export async function mount(stageElement, { store, services } = {}) {
         const fd = new FormData(e.target);
         const category = fd.get('category');
         const isTech = isTechnicalCategory(category);
+        const isPdf = state.createSourceType === 'pdf';
+        const pdfFile = isPdf ? fd.get('pdf_file') : null;
+
+        if (isPdf && (!pdfFile || !pdfFile.size)) {
+          showToast('Selecione um arquivo PDF válido.', 'error');
+          return;
+        }
+
         try {
-          const created = await db.createBook({
+          let created = await db.createBook({
             authorId: state.user.id,
             title: fd.get('title'),
             subtitle: fd.get('subtitle') || '',
             synopsis: fd.get('synopsis') || '',
             category,
+            sourceType: isPdf ? 'pdf' : 'studio',
+            copyrightDeclaration: isPdf ? fd.get('copyright_declaration') : null,
+            allowDownload: isPdf ? Boolean(fd.get('allow_download')) : false,
             authorStudyStatus: isTech ? fd.get('author_study_status') : null,
             authorQualification: isTech ? fd.get('author_qualification') : null,
             authorCourse: isTech ? fd.get('author_course') : null,
@@ -1814,11 +2202,41 @@ export async function mount(stageElement, { store, services } = {}) {
             requiresEndorsement: isTech,
             requiredEndorsements: isTech ? 5 : 0,
           });
+
+          if (isPdf && pdfFile) {
+            showToast('Enviando PDF para a nuvem...', 'info');
+            created = await db.uploadBookPdf(state.user.id, created.id, pdfFile);
+          }
+
           state.showCreateForm = false;
-          showToast('Livro criado na nuvem!', 'success');
+          showToast(isPdf ? 'PDF enviado e obra criada!' : 'Livro criado na nuvem!', 'success');
           await openBookInStudio(created);
         } catch (err) {
-          showToast(err.message || 'Erro ao criar livro.', 'error');
+          showToast(err.message || 'Erro ao criar obra.', 'error');
+        }
+        return;
+      }
+
+      if (e.target.id === 'form-add-pdf-bookmark' && state.readerMode && state.user) {
+        const fd = new FormData(e.target);
+        const pageNumber = Number(fd.get('bm_page'));
+        const label = String(fd.get('bm_label') || '');
+        if (!pageNumber || pageNumber < 1) return;
+        try {
+          const bm = await db.createPdfBookmark({
+            userId: state.user.id,
+            bookId: state.readerMode.book.id,
+            pageNumber,
+            label,
+          });
+          state.readerMode.bookmarks = [...state.readerMode.bookmarks, bm].sort(
+            (a, b) => a.page_number - b.page_number
+          );
+          state.readerMode.pdfPage = pageNumber;
+          render();
+          showToast(`Marcador salvo na página ${pageNumber}!`, 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao salvar marcador.', 'error');
         }
         return;
       }
