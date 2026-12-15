@@ -230,6 +230,143 @@ export async function mount(stageElement, { store, services } = {}) {
     state.profile = s.profile || null;
   }
 
+  let isRestoringHistory = false;
+
+  function buildEditorialUrl() {
+    const params = new URLSearchParams();
+    if (state.readerMode) {
+      params.set('tab', state.readerMode.fromStudio ? 'estudio' : 'biblioteca');
+      params.set('book', state.readerMode.book.id);
+      params.set('view', 'reader');
+      if (state.readerMode.fromStudio) params.set('from', 'studio');
+    } else if (state.tab === 'estudio') {
+      params.set('tab', 'estudio');
+      if (state.activeBook) {
+        params.set('book', state.activeBook.id);
+        params.set('view', state.studioView || 'overview');
+        if (state.studioView === 'editor' && state.activeChapterId) {
+          params.set('ch', state.activeChapterId);
+          if (state.activePageId) params.set('pg', state.activePageId);
+        }
+      }
+    }
+    const qs = params.toString();
+    const basePath = window.location.pathname || '/editorial';
+    return qs ? `${basePath}?${qs}` : basePath;
+  }
+
+  function pushEditorialHistory(replace = false) {
+    if (isRestoringHistory) return;
+    const nextUrl = buildEditorialUrl();
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl === currentUrl) return;
+    try {
+      if (replace) {
+        window.history.replaceState({ elolumeEditorial: true }, '', nextUrl);
+      } else {
+        window.history.pushState({ elolumeEditorial: true }, '', nextUrl);
+      }
+    } catch {
+      // ignore history errors in restricted frames
+    }
+  }
+
+  async function restoreFromUrl() {
+    isRestoringHistory = true;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab') === 'estudio' ? 'estudio' : 'biblioteca';
+      const bookId = params.get('book');
+      const view = params.get('view') || 'overview';
+      const chId = params.get('ch');
+      const pgId = params.get('pg');
+      const fromStudio = params.get('from') === 'studio';
+
+      state.showTermsModal = false;
+
+      if (view === 'reader' && bookId) {
+        state.tab = fromStudio ? 'estudio' : 'biblioteca';
+        let book =
+          (state.activeBook?.id === bookId && state.activeBook) ||
+          state.publishedBooks.find((b) => b.id === bookId) ||
+          state.myBooks.find((b) => b.id === bookId);
+        if (!book) {
+          try {
+            book = await db.getBook(bookId);
+          } catch {
+            book = null;
+          }
+        }
+        if (book) {
+          if (fromStudio) state.activeBook = book;
+          await openReader(book, fromStudio, true);
+          return;
+        }
+      }
+
+      state.readerMode = null;
+      state.tab = tab;
+
+      if (tab === 'estudio') {
+        if (!state.user) {
+          state.activeBook = null;
+          state.myBooks = [];
+          render();
+          return;
+        }
+        if (bookId) {
+          let book =
+            (state.activeBook?.id === bookId && state.activeBook) ||
+            state.myBooks.find((b) => b.id === bookId);
+          if (!book) {
+            try {
+              book = await db.getBook(bookId);
+            } catch {
+              book = null;
+            }
+          }
+          if (book) {
+            if (state.activeBook?.id !== book.id) {
+              state.activeBook = book;
+              state.structure = await db.listBookStructure(book.id);
+            }
+            if (view === 'editor' && chId) {
+              const ch = state.structure.chapters.find((c) => c.id === chId);
+              const pg = ch?.pages.find((p) => p.id === pgId) || ch?.pages[0];
+              if (ch && pg) {
+                state.studioView = 'editor';
+                state.activeChapterId = ch.id;
+                state.activePageId = pg.id;
+                state.editorContent = pg.content || '';
+                state.isDirty = false;
+                render();
+                return;
+              }
+            }
+            state.studioView = ['overview', 'references', 'editBook'].includes(view) ? view : 'overview';
+            state.activeChapterId = null;
+            state.activePageId = null;
+            state.editorContent = '';
+            state.isDirty = false;
+            render();
+            return;
+          }
+        }
+        state.activeBook = null;
+        state.activeChapterId = null;
+        state.activePageId = null;
+        state.isDirty = false;
+        await loadMyBooks();
+        return;
+      }
+
+      state.activeBook = null;
+      await loadBiblioteca();
+    } finally {
+      isRestoringHistory = false;
+    }
+  }
+
   function getAuthorDisplayName(book) {
     if (book?.author?.full_name) return book.author.full_name;
     if (state.user && book?.author_id === state.user.id) {
@@ -279,6 +416,7 @@ export async function mount(stageElement, { store, services } = {}) {
     state.activePageId = null;
     state.editorContent = '';
     state.isDirty = false;
+    pushEditorialHistory();
     state.loading = true;
     render();
     try {
@@ -365,6 +503,8 @@ export async function mount(stageElement, { store, services } = {}) {
     const saved = await saveCurrentPageIfNeeded(true);
     if (!saved) return;
 
+    const wasAlreadyEditingSameChapter =
+      state.studioView === 'editor' && state.activeChapterId === chapterId;
     state.studioView = 'editor';
     state.activeChapterId = chapterId;
     state.activePageId = pageId;
@@ -372,6 +512,7 @@ export async function mount(stageElement, { store, services } = {}) {
     const pg = ch?.pages.find((p) => p.id === pageId);
     state.editorContent = pg?.content || '';
     state.isDirty = false;
+    pushEditorialHistory(wasAlreadyEditingSameChapter);
     render();
   }
 
@@ -411,13 +552,15 @@ export async function mount(stageElement, { store, services } = {}) {
     return list;
   }
 
-  async function openReader(book, fromStudio = false) {
-    if (fromStudio) {
+  async function openReader(book, fromStudio = false, skipPush = false) {
+    if (fromStudio && !skipPush) {
       const saved = await saveCurrentPageIfNeeded(true);
       if (!saved) return;
     }
     try {
-      const structure = fromStudio ? state.structure : await db.listBookStructure(book.id);
+      const structure = fromStudio && state.structure?.chapters?.length
+        ? state.structure
+        : await db.listBookStructure(book.id);
       const flatPages = buildFlatReaderPages(structure);
       let bookmarks = [];
       if (book.source_type === 'pdf' && state.user) {
@@ -437,6 +580,7 @@ export async function mount(stageElement, { store, services } = {}) {
         pdfFullscreen: false,
         bookmarks,
       };
+      if (!skipPush) pushEditorialHistory();
       render();
     } catch (err) {
       showToast(err.message || 'Erro ao abrir leitor.', 'error');
@@ -1707,6 +1851,9 @@ export async function mount(stageElement, { store, services } = {}) {
         const saved = await saveCurrentPageIfNeeded(true);
         if (!saved) return;
         state.tab = btn.dataset.tab;
+        state.activeBook = null;
+        state.readerMode = null;
+        pushEditorialHistory();
         if (state.tab === 'biblioteca') await loadBiblioteca();
         else await loadMyBooks();
         return;
@@ -1726,6 +1873,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
       if (action === 'close-reader') {
         state.readerMode = null;
+        pushEditorialHistory();
         render();
         return;
       }
@@ -1813,6 +1961,9 @@ export async function mount(stageElement, { store, services } = {}) {
         const saved = await saveCurrentPageIfNeeded(true);
         if (!saved) return;
         state.activeBook = null;
+        state.activeChapterId = null;
+        state.activePageId = null;
+        pushEditorialHistory();
         await loadMyBooks();
         return;
       }
@@ -1821,12 +1972,16 @@ export async function mount(stageElement, { store, services } = {}) {
         const saved = await saveCurrentPageIfNeeded(true);
         if (!saved) return;
         state.studioView = 'overview';
+        state.activeChapterId = null;
+        state.activePageId = null;
+        pushEditorialHistory();
         render();
         return;
       }
 
       if (action === 'show-edit-book') {
         state.studioView = 'editBook';
+        pushEditorialHistory();
         render();
         return;
       }
@@ -1835,6 +1990,7 @@ export async function mount(stageElement, { store, services } = {}) {
         const saved = await saveCurrentPageIfNeeded(true);
         if (!saved) return;
         state.studioView = 'references';
+        pushEditorialHistory();
         render();
         return;
       }
@@ -2007,6 +2163,7 @@ export async function mount(stageElement, { store, services } = {}) {
             state.editorContent = '';
             state.isDirty = false;
             state.studioView = 'overview';
+            pushEditorialHistory();
           }
           render();
           showToast(
@@ -2363,19 +2520,44 @@ export async function mount(stageElement, { store, services } = {}) {
     { signal }
   );
 
+  stageElement.addEventListener(
+    'focusout',
+    (e) => {
+      if (e.target.id === 'page-editor-textarea' && state.isDirty) {
+        saveCurrentPageIfNeeded(true);
+      }
+    },
+    { signal }
+  );
+
+  window.addEventListener(
+    'popstate',
+    () => {
+      if (window.location.pathname.startsWith('/editorial')) {
+        saveCurrentPageIfNeeded(true).finally(() => {
+          restoreFromUrl();
+        });
+      }
+    },
+    { signal }
+  );
+
   let unsubscribe = null;
   if (typeof store?.subscribe === 'function') {
     unsubscribe = store.subscribe(() => {
       const prevId = state.user?.id;
       syncUserFromStore();
-      if (state.user?.id !== prevId && state.tab === 'estudio') {
-        loadMyBooks();
+      if (state.user?.id !== prevId) {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('tab') === 'estudio' || state.tab === 'estudio') {
+          restoreFromUrl();
+        }
       }
     });
   }
 
   syncUserFromStore();
-  await loadBiblioteca();
+  await restoreFromUrl();
 
   return () => {
     controller.abort();
