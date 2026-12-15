@@ -1060,6 +1060,24 @@ export async function mount(stageElement, { store, services } = {}) {
 
     const renderSectionFolder = (ch) => {
       const isSelected = state.studioView === 'editor' && state.activeChapterId === ch.id;
+
+      // Seção concluída e fora de edição: fica compacta e limpa na coluna
+      if (ch.is_finished && !isSelected) {
+        const firstPageId = ch.pages[0]?.id || '';
+        return `
+          <div class="rounded-xl border border-emerald-400/25 bg-emerald-950/20 px-3 py-2.5 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <span class="text-[11px] font-semibold text-emerald-300">${escapeHtml(sectionBadge(ch))} ✓</span>
+              <p class="text-xs font-medium text-white truncate" title="${escapeHtml(ch.title)}">${escapeHtml(ch.title)}</p>
+              <span class="text-[10px] text-slate-400">${ch.pages.length} página(s) concluída(s)</span>
+            </div>
+            <button data-action="select-page" data-chapter-id="${ch.id}" data-page-id="${firstPageId}" class="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-[11px] font-medium shrink-0 transition">
+              Editar
+            </button>
+          </div>
+        `;
+      }
+
       return `
         <div class="rounded-xl border ${isSelected ? 'border-cyan-400/50 bg-slate-800/80' : 'border-white/10 bg-slate-950/60'} p-2.5 space-y-2">
           <div class="flex items-center justify-between gap-1.5">
@@ -1954,13 +1972,24 @@ export async function mount(stageElement, { store, services } = {}) {
       if (action === 'toggle-chapter-finished') {
         const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
         if (!ch) return;
-        await saveCurrentPageIfNeeded(true);
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        const willFinish = !ch.is_finished;
         try {
-          await db.setChapterFinished(ch.id, !ch.is_finished);
+          await db.setChapterFinished(ch.id, willFinish);
           await refreshActiveStructure();
+          if (willFinish) {
+            state.activeChapterId = null;
+            state.activePageId = null;
+            state.editorContent = '';
+            state.isDirty = false;
+            state.studioView = 'overview';
+          }
           render();
           showToast(
-            !ch.is_finished ? `${sectionBadge(ch)} marcada como concluída ✓` : `${sectionBadge(ch)} reaberta para edição.`,
+            willFinish
+              ? `${sectionBadge(ch)} finalizada e salva! Pronto para seguir para os capítulos.`
+              : `${sectionBadge(ch)} reaberta para edição.`,
             'success'
           );
         } catch (err) {
