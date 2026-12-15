@@ -18,6 +18,68 @@ const TECHNICAL_CATEGORIES = [
 
 const ALL_CATEGORIES = [...TECHNICAL_CATEGORIES, ...FREE_CATEGORIES];
 
+const SHOWCASE_BOOKS = [
+  {
+    id: 'showcase-engenharia-sistemas',
+    title: 'Arquitetura de Sistemas Inteligentes',
+    subtitle: 'Do projeto lógico à tomada de decisão em engenharia moderna',
+    category: 'Engenharia',
+    cover_theme: 'cosmos',
+    synopsis: 'Guia introdutório do catálogo EloLume sobre modelagem modular, confiabilidade e pensamento sistêmico aplicado.',
+    status: 'published',
+    is_featured: true,
+    is_showcase: true,
+    author: { full_name: 'Curadoria EloLume' },
+    sample_pages: [
+      {
+        chapter: 'Introdução — Pensar em Sistemas',
+        content: 'Todo grande projeto de engenharia nasce da clareza estrutural: entender como cada componente se comunica, onde estão os gargalos e quais regras mantêm o conjunto estável.\n\nEsta obra faz parte da vitrine inicial da Biblioteca Viva do EloLume para apresentar o formato de leitura imersiva da plataforma.',
+      },
+      {
+        chapter: 'Capítulo 1 — Modularidade na Prática',
+        content: 'Dividir um ecossistema em mundos independentes permite evoluir cada área sem quebrar o restante da plataforma. Quando o conhecimento é organizado com método, qualquer estudante ou pesquisador consegue aprender mais rápido.',
+      },
+    ],
+  },
+  {
+    id: 'showcase-metodo-cientifico',
+    title: 'Ciência, Evidência e Revisão por Pares',
+    subtitle: 'Como construir obras técnicas confiáveis e verificáveis',
+    category: 'Ciência',
+    cover_theme: 'esmeralda',
+    synopsis: 'Entenda por que a citação de fontes e o endosso de especialistas elevam a credibilidade de livros técnicos e acadêmicos.',
+    status: 'published',
+    is_featured: true,
+    is_showcase: true,
+    author: { full_name: 'Curadoria EloLume' },
+    sample_pages: [
+      {
+        chapter: 'Introdução — O Valor das Fontes',
+        content: 'Em áreas técnicas e científicas, afirmar um fato exige transparência: de onde veio o dado, qual estudo sustenta a tese e como outro especialista pode verificar a conclusão.\n\nNo EloLume, referências clicáveis conectam o leitor diretamente às fontes originais.',
+      },
+    ],
+  },
+  {
+    id: 'showcase-arte-escrever',
+    title: 'Guia do Autor Independente no EloLume',
+    subtitle: 'Da primeira página ao Selo Editorial EloLume',
+    category: 'Educação',
+    cover_theme: 'ouro',
+    synopsis: 'Um roteiro prático para estruturar prefácio, introdução, capítulos, referências e capa dentro do Estúdio do Autor.',
+    status: 'published',
+    is_featured: false,
+    is_showcase: true,
+    author: { full_name: 'Equipe Editorial EloLume' },
+    sample_pages: [
+      {
+        chapter: 'Introdução — Publicando sua Primeira Obra',
+        content: 'Qualquer leitor pode ativar seu Perfil de Autor no EloLume e transformar seus estudos, pesquisas ou histórias em livros organizados por capítulos ou em PDF.\n\nClique em "Quero Publicar" no topo da Biblioteca Viva para começar.',
+      },
+    ],
+  },
+];
+
+
 const COPYRIGHT_LABELS = {
   original_author: 'Autor Original',
   licensed: 'Licenciado / Autorizado',
@@ -193,6 +255,8 @@ export async function mount(stageElement, { store, services } = {}) {
     isDirty: false,
     saving: false,
     showTermsModal: false,
+    isAuthorActivated: false,
+    showAuthorActivationModal: false,
   };
 
   function showToast(message, type = 'info') {
@@ -228,6 +292,7 @@ export async function mount(stageElement, { store, services } = {}) {
     const s = store?.getState ? store.getState() : store?.state || {};
     state.user = s.user || null;
     state.profile = s.profile || null;
+    state.isAuthorActivated = checkAuthorActivated();
   }
 
   let isRestoringHistory = false;
@@ -367,6 +432,26 @@ export async function mount(stageElement, { store, services } = {}) {
     }
   }
 
+  function checkAuthorActivated() {
+    if (!state.user) return false;
+    if (state.myBooks.length > 0) return true;
+    try {
+      return localStorage.getItem(`elolume_author_activated_${state.user.id}`) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  function markAuthorActivated() {
+    if (!state.user) return;
+    state.isAuthorActivated = true;
+    try {
+      localStorage.setItem(`elolume_author_activated_${state.user.id}`, 'true');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   function getAuthorDisplayName(book) {
     if (book?.author?.full_name) return book.author.full_name;
     if (state.user && book?.author_id === state.user.id) {
@@ -379,10 +464,15 @@ export async function mount(stageElement, { store, services } = {}) {
     state.loading = true;
     render();
     try {
-      state.publishedBooks = await db.listPublishedBooks({
-        category: state.filterCategory,
-        search: state.searchQuery,
-      });
+      const [published, mine] = await Promise.all([
+        db.listPublishedBooks({ category: state.filterCategory, search: state.searchQuery }),
+        state.user && !state.isAuthorActivated ? db.listMyBooks(state.user.id).catch(() => []) : Promise.resolve(state.myBooks),
+      ]);
+      state.publishedBooks = published;
+      if (Array.isArray(mine) && mine.length > 0) {
+        state.myBooks = mine;
+        markAuthorActivated();
+      }
     } catch (err) {
       showToast(err.message || 'Erro ao carregar Biblioteca Viva.', 'error');
     } finally {
@@ -401,6 +491,7 @@ export async function mount(stageElement, { store, services } = {}) {
     render();
     try {
       state.myBooks = await db.listMyBooks(state.user.id);
+      if (state.myBooks.length > 0) markAuthorActivated();
     } catch (err) {
       showToast(err.message || 'Erro ao carregar seus livros.', 'error');
     } finally {
@@ -615,35 +706,104 @@ export async function mount(stageElement, { store, services } = {}) {
       })
       .join('');
 
+    const term = state.searchQuery.trim().toLowerCase();
+    const filteredShowcase = SHOWCASE_BOOKS.filter((b) => {
+      const catOk = state.filterCategory === 'Todas' || b.category === state.filterCategory;
+      const searchOk =
+        !term ||
+        b.title.toLowerCase().includes(term) ||
+        b.subtitle.toLowerCase().includes(term) ||
+        b.synopsis.toLowerCase().includes(term) ||
+        b.category.toLowerCase().includes(term);
+      return catOk && searchOk;
+    });
+
+    const showcaseCards = filteredShowcase
+      .map(
+        (book) => `
+          <article class="rounded-2xl bg-slate-900/75 border border-white/10 p-4 flex flex-col gap-3 hover:border-cyan-400/40 transition">
+            ${renderBookCoverHtml(book, book.author.full_name, true)}
+            <div class="flex flex-wrap gap-1.5">
+              <span class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-400/30">Vitrine EloLume</span>
+            </div>
+            <p class="text-xs text-slate-300 line-clamp-2">${escapeHtml(book.synopsis)}</p>
+            <button data-action="read-showcase" data-book-id="${book.id}" class="mt-auto w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-white/10 text-sm font-medium transition">
+              Ler amostra
+            </button>
+          </article>
+        `
+      )
+      .join('');
+
+    const quickChips = ['Todas', 'Engenharia', 'Tecnologia', 'Ciência', 'Teologia', 'Educação', 'Literatura / Ficção'];
+
     return `
-      <div class="space-y-5">
-        <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between bg-slate-900/60 border border-white/10 rounded-2xl p-4">
-          <input
-            id="bib-search"
-            type="search"
-            value="${escapeHtml(state.searchQuery)}"
-            placeholder="Buscar por título, tema ou sinopse..."
-            class="flex-1 bg-slate-950/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400"
-          />
-          <select id="bib-category" class="bg-slate-950/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
-            <option value="Todas" ${state.filterCategory === 'Todas' ? 'selected' : ''}>Todas as áreas</option>
-            ${ALL_CATEGORIES.map(
-              (cat) => `<option value="${escapeHtml(cat)}" ${state.filterCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
-            ).join('')}
-          </select>
+      <div class="space-y-6">
+        <div class="space-y-3 bg-slate-900/60 border border-white/10 rounded-2xl p-4">
+          <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+            <input
+              id="bib-search"
+              type="search"
+              value="${escapeHtml(state.searchQuery)}"
+              placeholder="Buscar livros por título, área ou assunto..."
+              class="flex-1 bg-slate-950/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400"
+            />
+            <select id="bib-category" class="bg-slate-950/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
+              <option value="Todas" ${state.filterCategory === 'Todas' ? 'selected' : ''}>Todas as áreas</option>
+              ${ALL_CATEGORIES.map(
+                (cat) => `<option value="${escapeHtml(cat)}" ${state.filterCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${quickChips
+              .map(
+                (chip) => `
+                  <button data-action="filter-chip" data-category="${escapeHtml(chip)}" class="px-3 py-1 rounded-full text-xs border transition ${
+                    state.filterCategory === chip
+                      ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-semibold'
+                      : 'bg-slate-950/70 text-slate-300 border-white/10 hover:border-cyan-400/40'
+                  }">
+                    ${escapeHtml(chip)}
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
         </div>
 
         ${
           state.loading
             ? `<div class="text-center py-12 text-slate-400 text-sm">Carregando Biblioteca Viva...</div>`
-            : state.publishedBooks.length === 0
-            ? `<div class="text-center py-14 rounded-2xl bg-slate-900/50 border border-white/10 space-y-2">
-                 <p class="text-slate-200 font-medium">Nenhuma obra publicada encontrada nesse filtro.</p>
-                 <p class="text-xs text-slate-400">Publique sua primeira obra (no Estúdio ou em PDF) para inaugurá-la aqui.</p>
+            : state.publishedBooks.length > 0
+            ? `<section class="space-y-3">
+                 <div class="flex items-center justify-between">
+                   <h2 class="text-sm uppercase tracking-wider text-cyan-300 font-semibold">Obras da Comunidade</h2>
+                   <span class="text-xs text-slate-400">${state.publishedBooks.length} obra(s)</span>
+                 </div>
+                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${cards}</div>
+               </section>`
+            : ''
+        }
+
+        ${
+          showcaseCards
+            ? `<section class="space-y-3">
+                 <div class="flex items-center justify-between">
+                   <h2 class="text-sm uppercase tracking-wider text-slate-300 font-semibold">Vitrine Editorial EloLume</h2>
+                   <span class="text-xs text-slate-400">Acervo inicial de leitura</span>
+                 </div>
+                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${showcaseCards}</div>
+               </section>`
+            : state.publishedBooks.length === 0 && !state.loading
+            ? `<div class="text-center py-12 rounded-2xl bg-slate-900/50 border border-white/10 space-y-2">
+                 <p class="text-slate-200 font-medium">Nenhuma obra encontrada para essa busca.</p>
+                 <button data-action="filter-chip" data-category="Todas" class="text-xs text-cyan-300 underline">Ver todas as áreas</button>
                </div>`
-            : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${cards}</div>`
+            : ''
         }
       </div>
+      ${renderAuthorActivationModal()}
     `;
   }
 
@@ -1741,6 +1901,46 @@ export async function mount(stageElement, { store, services } = {}) {
     `;
   }
 
+
+  function renderAuthorActivationModal() {
+    if (!state.showAuthorActivationModal) return '';
+    const defaultName =
+      state.profile?.full_name || state.user?.user_metadata?.full_name || '';
+    return `
+      <div class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <form id="form-activate-author" class="w-full max-w-lg rounded-2xl bg-slate-900 border border-cyan-400/35 p-6 space-y-4 shadow-2xl">
+          <div>
+            <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Área do Autor EloLume</span>
+            <h3 class="text-xl font-bold text-white mt-1">Ativar Perfil de Autor</h3>
+            <p class="text-xs text-slate-400 mt-1">Use sua mesma conta do EloLume para escrever livros no Estúdio ou publicar obras em PDF. Você só precisa ativar uma vez.</p>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Nome de Autor (como aparecerá nos seus livros) *</label>
+              <input name="author_name" required value="${escapeHtml(defaultName)}" placeholder="Seu nome completo ou nome autoral" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Principal área de escrita *</label>
+              <select name="author_area" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
+                ${ALL_CATEGORIES.map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('')}
+              </select>
+            </div>
+            <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer pt-1">
+              <input type="checkbox" required class="mt-0.5 accent-cyan-400" />
+              <span>Aceito os Termos do Autor EloLume (originalidade, respeito a direitos autorais e transparência em obras técnicas).</span>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button type="button" data-action="close-author-modal" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Cancelar</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs">Ativar e Abrir Estúdio</button>
+          </div>
+        </form>
+      </div>
+    `;
+  }
+
   function renderActiveStudioBook() {
     const book = state.activeBook;
     let rightPanel = '';
@@ -1805,20 +2005,23 @@ export async function mount(stageElement, { store, services } = {}) {
       <div class="max-w-6xl mx-auto px-4 py-6 space-y-6">
         <header class="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 class="text-2xl font-bold text-white">Mundo Editorial</h1>
-            <p class="text-xs text-slate-400">Biblioteca Viva e Estúdio do Autor conectados em tempo real.</p>
+            <h1 class="text-2xl font-bold text-white">${state.tab === 'estudio' ? 'Estúdio do Autor' : 'Biblioteca Viva'}</h1>
+            <p class="text-xs text-slate-400">${
+              state.tab === 'estudio'
+                ? 'Escreva seus livros, organize capítulos ou publique obras em PDF.'
+                : 'Explore livros, pesquisas e publicações do ecossistema EloLume.'
+            }</p>
           </div>
 
           ${
             !state.readerMode
-              ? `<div class="inline-flex rounded-xl bg-slate-900/80 border border-white/10 p-1">
-                   <button data-action="switch-tab" data-tab="biblioteca" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-                     state.tab === 'biblioteca' ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
-                   }">Biblioteca Viva</button>
-                   <button data-action="switch-tab" data-tab="estudio" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-                     state.tab === 'estudio' ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
-                   }">Estúdio do Autor</button>
-                 </div>`
+              ? state.tab === 'biblioteca'
+                ? `<button data-action="enter-author-area" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition shadow">
+                     ${state.isAuthorActivated ? 'Meu Estúdio →' : 'Quero Publicar'}
+                   </button>`
+                : `<button data-action="switch-tab" data-tab="biblioteca" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 font-medium text-xs transition">
+                     ← Voltar à Biblioteca Viva
+                   </button>`
               : ''
           }
         </header>
@@ -1846,6 +2049,70 @@ export async function mount(stageElement, { store, services } = {}) {
       const btn = e.target.closest('[data-action]');
       if (!btn) return;
       const action = btn.dataset.action;
+
+      if (action === 'filter-chip') {
+        state.filterCategory = btn.dataset.category || 'Todas';
+        await loadBiblioteca();
+        return;
+      }
+
+      if (action === 'read-showcase') {
+        const book = SHOWCASE_BOOKS.find((b) => b.id === btn.dataset.bookId);
+        if (book) {
+          const fakeStructure = {
+            chapters: book.sample_pages.map((p, idx) => ({
+              id: `${book.id}-ch-${idx}`,
+              chapter_number: idx,
+              section_type: idx === 0 ? 'introduction' : 'chapter',
+              title: p.chapter,
+              pages: [{ id: `${book.id}-pg-${idx}`, page_number: 1, content: p.content }],
+            })),
+            pages: book.sample_pages.map((p, idx) => ({
+              id: `${book.id}-pg-${idx}`,
+              page_number: 1,
+              content: p.content,
+            })),
+            references: [],
+          };
+          state.readerMode = {
+            book,
+            structure: fakeStructure,
+            flatPages: buildFlatReaderPages(fakeStructure),
+            currentIndex: -1,
+            fromStudio: false,
+            pdfPage: 1,
+            pdfFullscreen: false,
+            bookmarks: [],
+          };
+          render();
+        }
+        return;
+      }
+
+      if (action === 'enter-author-area') {
+        if (!state.user) {
+          showToast('Entre na sua conta EloLume para ativar o Estúdio do Autor.', 'info');
+          const loginBtn = document.getElementById('header-login-btn');
+          if (loginBtn) loginBtn.click();
+          return;
+        }
+        if (state.isAuthorActivated) {
+          state.tab = 'estudio';
+          state.activeBook = null;
+          pushEditorialHistory();
+          await loadMyBooks();
+        } else {
+          state.showAuthorActivationModal = true;
+          render();
+        }
+        return;
+      }
+
+      if (action === 'close-author-modal') {
+        state.showAuthorActivationModal = false;
+        render();
+        return;
+      }
 
       if (action === 'switch-tab') {
         const saved = await saveCurrentPageIfNeeded(true);
@@ -2379,6 +2646,31 @@ export async function mount(stageElement, { store, services } = {}) {
     'submit',
     async (e) => {
       e.preventDefault();
+
+      if (e.target.id === 'form-activate-author') {
+        if (!state.user) return;
+        const fd = new FormData(e.target);
+        const authorName = String(fd.get('author_name') || '').trim();
+        try {
+          if (authorName) {
+            await db.updateProfile(state.user.id, { full_name: authorName }).catch(() => {});
+            if (store?.setState) {
+              const curr = store.getState?.() || {};
+              store.setState({ profile: { ...(curr.profile || {}), full_name: authorName } });
+            }
+          }
+          markAuthorActivated();
+          state.showAuthorActivationModal = false;
+          state.tab = 'estudio';
+          state.activeBook = null;
+          pushEditorialHistory();
+          showToast('Perfil de Autor ativado! Bem-vindo ao seu Estúdio.', 'success');
+          await loadMyBooks();
+        } catch (err) {
+          showToast(err.message || 'Erro ao ativar perfil de autor.', 'error');
+        }
+        return;
+      }
 
       if (e.target.id === 'form-create-book') {
         if (!state.user) return;
