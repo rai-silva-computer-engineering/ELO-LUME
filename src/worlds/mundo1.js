@@ -350,6 +350,8 @@ export async function mount(stageElement, { store, services } = {}) {
       const fromStudio = params.get('from') === 'studio';
 
       state.showTermsModal = false;
+      state.showAuthorActivationModal = false;
+      state.showCreateForm = false;
 
       if (view === 'reader' && bookId) {
         state.tab = fromStudio ? 'estudio' : 'biblioteca';
@@ -376,9 +378,20 @@ export async function mount(stageElement, { store, services } = {}) {
 
       if (tab === 'estudio') {
         if (!state.user) {
+          state.tab = 'biblioteca';
           state.activeBook = null;
           state.myBooks = [];
-          render();
+          await loadBiblioteca();
+          return;
+        }
+        if (!checkAuthorActivated()) {
+          state.tab = 'biblioteca';
+          state.activeBook = null;
+          state.authorModalTrack = 'tecnico';
+          state.authorModalStudyStatus = state.profile?.author_study_status || 'cursando';
+          state.showAuthorActivationModal = true;
+          pushEditorialHistory(true);
+          await loadBiblioteca();
           return;
         }
         if (bookId) {
@@ -436,13 +449,37 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function checkAuthorActivated() {
     if (!state.user) return false;
-    if (state.profile?.is_author) return true;
-    if (state.myBooks.length > 0) return true;
-    try {
-      return localStorage.getItem(`elolume_author_activated_${state.user.id}`) === 'true';
-    } catch {
-      return false;
+    return Boolean(state.profile?.is_author);
+  }
+
+  function isValidCpf(rawCpf) {
+    const cpf = String(rawCpf || '').replace(/\D/g, '');
+    if (cpf.length !== 11) return false;
+    if (/^(\d)\1{10}$/.test(cpf)) return false;
+
+    let sum = 0;
+    for (let i = 0; i < 9; i++) {
+      sum += Number(cpf[i]) * (10 - i);
     }
+    let check1 = (sum * 10) % 11;
+    if (check1 === 10) check1 = 0;
+    if (check1 !== Number(cpf[9])) return false;
+
+    sum = 0;
+    for (let i = 0; i < 10; i++) {
+      sum += Number(cpf[i]) * (11 - i);
+    }
+    let check2 = (sum * 10) % 11;
+    if (check2 === 10) check2 = 0;
+    return check2 === Number(cpf[10]);
+  }
+
+  function formatCpfMask(value) {
+    const digits = String(value || '').replace(/\D/g, '').slice(0, 11);
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+    if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
   }
 
   function hasTechnicalFormationInProfile() {
@@ -452,12 +489,14 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function formatAuthorFormationSummary(p) {
     if (!p) return '';
+    const regLabel = p.author_study_status === 'cursando' ? 'RA' : 'Reg.';
     return [
       p.author_study_status === 'cursando' ? 'Cursando' : p.author_study_status === 'formado' ? 'Formado' : null,
       p.author_qualification,
+      p.author_study_status === 'cursando' && p.author_semester ? p.author_semester : null,
       p.author_course,
       p.author_institution,
-      p.author_registry ? `Reg.: ${p.author_registry}` : null,
+      p.author_registry ? `${regLabel}: ${p.author_registry}` : null,
     ]
       .filter(Boolean)
       .join(' • ');
@@ -483,12 +522,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function markAuthorActivated() {
     if (!state.user) return;
-    state.isAuthorActivated = true;
-    try {
-      localStorage.setItem(`elolume_author_activated_${state.user.id}`, 'true');
-    } catch {
-      // ignore storage errors
-    }
+    state.isAuthorActivated = Boolean(state.profile?.is_author);
   }
 
   function getAuthorDisplayName(book) {
@@ -503,15 +537,10 @@ export async function mount(stageElement, { store, services } = {}) {
     state.loading = true;
     render();
     try {
-      const [published, mine] = await Promise.all([
-        db.listPublishedBooks({ category: state.filterCategory, search: state.searchQuery }),
-        state.user && !state.isAuthorActivated ? db.listMyBooks(state.user.id).catch(() => []) : Promise.resolve(state.myBooks),
-      ]);
-      state.publishedBooks = published;
-      if (Array.isArray(mine) && mine.length > 0) {
-        state.myBooks = mine;
-        markAuthorActivated();
-      }
+      state.publishedBooks = await db.listPublishedBooks({
+        category: state.filterCategory,
+        search: state.searchQuery,
+      });
     } catch (err) {
       showToast(err.message || 'Erro ao carregar Biblioteca Viva.', 'error');
     } finally {
@@ -530,7 +559,6 @@ export async function mount(stageElement, { store, services } = {}) {
     render();
     try {
       state.myBooks = await db.listMyBooks(state.user.id);
-      if (state.myBooks.length > 0) markAuthorActivated();
     } catch (err) {
       showToast(err.message || 'Erro ao carregar seus livros.', 'error');
     } finally {
@@ -1174,7 +1202,7 @@ export async function mount(stageElement, { store, services } = {}) {
           <button type="button" data-action="set-create-source" data-source="studio" class="p-3 rounded-xl border text-left transition ${
             !isPdf ? 'border-cyan-400 bg-cyan-500/15 text-white' : 'border-white/10 bg-slate-950/60 text-slate-400 hover:text-white'
           }">
-            <strong class="block text-xs">Escrever no Estúdio</strong>
+            <strong class="block text-xs">Escrever Livro</strong>
             <span class="text-[11px] opacity-80">Capítulos, Introdução e páginas online</span>
           </button>
           <button type="button" data-action="set-create-source" data-source="pdf" class="p-3 rounded-xl border text-left transition ${
@@ -1228,26 +1256,10 @@ export async function mount(stageElement, { store, services } = {}) {
 
           ${
             isTech
-              ? hasTechnicalFormationInProfile()
-                ? `<div class="rounded-xl bg-indigo-950/55 border border-indigo-400/30 p-3.5 space-y-1.5">
-                     <div class="flex items-center justify-between gap-2">
-                       <span class="text-xs font-semibold text-indigo-200">Formação vinculada ao seu Perfil de Autor</span>
-                       <button type="button" data-action="open-author-profile-modal" class="text-[11px] text-cyan-300 hover:text-cyan-200 underline">Atualizar</button>
-                     </div>
-                     <p class="text-xs text-white">${escapeHtml(formatAuthorFormationSummary(state.profile))}</p>
-                     <p class="text-[11px] text-indigo-200/80">Entra como Publicação Independente e recebe o Selo Editorial EloLume ao atingir 5 endossos verificados.</p>
-                   </div>`
-                : `<div class="rounded-xl bg-amber-950/40 border border-amber-400/35 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                     <div class="text-xs text-amber-100">
-                       <strong>Área técnica/acadêmica:</strong> informe sua formação uma única vez no seu Perfil de Autor para publicar nesta categoria.
-                     </div>
-                     <button type="button" data-action="open-author-profile-modal" class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs shrink-0">
-                       Informar formação agora
-                     </button>
-                   </div>`
-              : `<div class="rounded-xl bg-emerald-950/40 border border-emerald-400/25 p-3 text-xs text-emerald-100">
-                   Categoria livre: não exige formação acadêmica nem endossos para publicar.
+              ? `<div class="rounded-xl bg-indigo-950/45 border border-indigo-400/25 p-3 text-xs text-indigo-100">
+                   Obra técnica/acadêmica: seus dados de formação do Perfil de Autor serão vinculados automaticamente.
                  </div>`
+              : ''
           }
 
           <div>
@@ -1284,12 +1296,18 @@ export async function mount(stageElement, { store, services } = {}) {
         <div class="rounded-2xl bg-slate-900/80 border border-white/10 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 font-semibold">Autor Ativo</span>
+              ${
+                state.profile?.author_verification_status === 'verified'
+                  ? `<span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 font-semibold">Autor Verificado ✓</span>`
+                  : state.profile?.author_verification_status === 'pending_review'
+                    ? `<span class="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 font-semibold">Verificação em análise</span>`
+                    : `<span class="text-xs px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 font-semibold">Autor Ativo</span>`
+              }
               ${state.profile?.author_area ? `<span class="text-xs text-slate-400">${escapeHtml(state.profile.author_area)}</span>` : ''}
             </div>
             <h3 class="text-lg font-bold text-white">${escapeHtml(authorDisplay)}</h3>
             <p class="text-xs text-slate-400">
-              ${formationSummary ? escapeHtml(formationSummary) : 'Perfil pronto para publicar obras livres (adicione formação acadêmica se for publicar obras técnicas).'}
+              ${formationSummary ? escapeHtml(formationSummary) : 'Perfil de Autor Livre ativo na plataforma.'}
             </p>
           </div>
 
@@ -1298,10 +1316,10 @@ export async function mount(stageElement, { store, services } = {}) {
               <strong class="text-white">${draftsCount}</strong> rascunho(s) • <strong class="text-emerald-300">${publishedCount}</strong> publicado(s)
             </div>
             <button data-action="open-author-profile-modal" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-medium transition">
-              ✎ Perfil de Autor
+              ✎ Editar Perfil de Autor
             </button>
             <button data-action="toggle-create-form" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition">
-              + Novo Livro
+              + Escrever Livro
             </button>
           </div>
         </div>
@@ -1955,16 +1973,18 @@ export async function mount(stageElement, { store, services } = {}) {
     if (!state.showAuthorActivationModal) return '';
     const p = state.profile || {};
     const defaultName = p.full_name || state.user?.user_metadata?.full_name || '';
+    const defaultCpf = formatCpfMask(p.author_cpf || '');
     const isTechTrack = state.authorModalTrack === 'tecnico';
     const studyStatus = state.authorModalStudyStatus || p.author_study_status || 'cursando';
+    const hasExistingDoc = Boolean(p.author_document_url);
 
     return `
       <div class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
         <form id="form-activate-author" class="w-full max-w-xl rounded-2xl bg-slate-900 border border-cyan-400/35 p-6 space-y-4 shadow-2xl my-auto">
           <div>
-            <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Quero Publicar • Perfil de Autor</span>
-            <h3 class="text-xl font-bold text-white mt-1">${state.isAuthorActivated ? 'Meu Perfil de Autor' : 'Ativar Perfil de Autor'}</h3>
-            <p class="text-xs text-slate-400 mt-1">Preencha seus dados de autor uma única vez. Depois, ao criar livros novos no Estúdio, o sistema puxa sua formação automaticamente.</p>
+            <span class="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Quero Publicar • Verificação de Autor</span>
+            <h3 class="text-xl font-bold text-white mt-1">${state.isAuthorActivated ? 'Editar Perfil de Autor' : 'Ativar Perfil de Autor'}</h3>
+            <p class="text-xs text-slate-400 mt-1">Preencha sua verificação uma única vez. Depois, seus dados ficam salvos no seu perfil e não precisam ser preenchidos novamente ao criar livros.</p>
           </div>
 
           <div class="grid grid-cols-2 gap-2.5">
@@ -1986,22 +2006,27 @@ export async function mount(stageElement, { store, services } = {}) {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs text-slate-300 mb-1">Nome de Autor *</label>
-                <input name="author_name" required value="${escapeHtml(defaultName)}" placeholder="Seu nome como autor" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
+                <input name="author_name" required value="${escapeHtml(defaultName)}" placeholder="Seu nome completo como autor" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
               </div>
               <div>
-                <label class="block text-xs text-slate-300 mb-1">Área principal *</label>
-                <select name="author_area" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
-                  ${ALL_CATEGORIES.map(
-                    (cat) => `<option value="${escapeHtml(cat)}" ${p.author_area === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
-                  ).join('')}
-                </select>
+                <label class="block text-xs text-slate-300 mb-1">CPF * (validado automaticamente)</label>
+                <input name="author_cpf" id="author-modal-cpf" required maxlength="14" inputmode="numeric" value="${escapeHtml(defaultCpf)}" placeholder="000.000.000-00" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white" />
               </div>
+            </div>
+
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Área principal *</label>
+              <select name="author_area" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white">
+                ${ALL_CATEGORIES.map(
+                  (cat) => `<option value="${escapeHtml(cat)}" ${p.author_area === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
+                ).join('')}
+              </select>
             </div>
 
             ${
               isTechTrack
                 ? `<div class="rounded-xl bg-indigo-950/50 border border-indigo-400/25 p-3.5 space-y-3">
-                     <p class="text-[11px] text-indigo-100">Informe sua formação acadêmica na área — ela ficará salva no seu perfil e será usada automaticamente nos seus livros técnicos.</p>
+                     <p class="text-[11px] text-indigo-100">Informe sua formação e envie um comprovante de vínculo (foto ou PDF). O arquivo fica privado para conferência da EloLume.</p>
                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                        <div>
                          <label class="block text-xs text-slate-300 mb-1">Situação *</label>
@@ -2025,6 +2050,7 @@ export async function mount(stageElement, { store, services } = {}) {
                          </select>
                        </div>
                      </div>
+
                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                        <div>
                          <label class="block text-xs text-slate-300 mb-1">${studyStatus === 'cursando' ? 'Curso *' : 'Curso / Especialização *'}</label>
@@ -2035,30 +2061,56 @@ export async function mount(stageElement, { store, services } = {}) {
                          <input name="author_institution" required value="${escapeHtml(p.author_institution || '')}" placeholder="Ex.: Universidade São Judas Tadeu" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-sm text-white" />
                        </div>
                      </div>
+
                      ${
-                       studyStatus === 'formado'
-                         ? `<div>
-                              <label class="block text-xs text-slate-300 mb-1">Registro profissional ou acadêmico (opcional)</label>
-                              <input name="author_registry" value="${escapeHtml(p.author_registry || '')}" placeholder="Ex.: CREA, CRM, OAB, Lattes ou ORCID" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-sm text-white" />
+                       studyStatus === 'cursando'
+                         ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label class="block text-xs text-slate-300 mb-1">Período / Semestre *</label>
+                                <input name="author_semester" required value="${escapeHtml(p.author_semester || '')}" placeholder="Ex.: 7º semestre" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-sm text-white" />
+                              </div>
+                              <div>
+                                <label class="block text-xs text-slate-300 mb-1">RA / Matrícula Estudantil *</label>
+                                <input name="author_registry" required value="${escapeHtml(p.author_registry || '')}" placeholder="Ex.: 822123456" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-sm text-white" />
+                              </div>
                             </div>`
-                         : ''
+                         : `<div>
+                              <label class="block text-xs text-slate-300 mb-1">Registro Profissional / Diploma / Lattes *</label>
+                              <input name="author_registry" required value="${escapeHtml(p.author_registry || '')}" placeholder="Ex.: CREA-SP 123456, CRM, OAB ou Lattes" class="w-full bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-sm text-white" />
+                            </div>`
                      }
+
+                     <div>
+                       <label class="block text-xs text-slate-300 mb-1">
+                         ${
+                           studyStatus === 'cursando'
+                             ? 'Comprovante de matrícula ou carteirinha (Foto ou PDF)'
+                             : 'Comprovante de diploma ou registro profissional (Foto ou PDF)'
+                         } ${hasExistingDoc ? '(opcional atualizar)' : '*'}
+                       </label>
+                       <input name="author_document" type="file" accept=".pdf,image/jpeg,image/png,image/webp" ${hasExistingDoc ? '' : 'required'} class="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-cyan-400 file:text-slate-950 file:font-semibold hover:file:bg-cyan-300" />
+                       ${
+                         hasExistingDoc
+                           ? `<p class="text-[11px] text-emerald-300 mt-1">✓ Comprovante já enviado com segurança. Envie outro arquivo apenas se quiser substituir.</p>`
+                           : `<p class="text-[11px] text-slate-400 mt-1">Formatos aceitos: PDF, JPG, PNG ou WEBP (máx. 10 MB).</p>`
+                       }
+                     </div>
                    </div>`
                 : `<div class="rounded-xl bg-emerald-950/35 border border-emerald-400/25 p-3 text-xs text-emerald-100">
-                     Perfil Livre ativado sem necessidade de formação acadêmica. Se quiser publicar em áreas técnicas depois, basta atualizar seu perfil.
+                     Perfil Livre: exige apenas seu nome, CPF válido e aceite dos Termos do Autor. Você pode atualizar para Perfil Técnico depois quando quiser.
                    </div>`
             }
 
             <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer pt-1">
               <input type="checkbox" required ${state.isAuthorActivated ? 'checked' : ''} class="mt-0.5 accent-cyan-400" />
-              <span>Aceito os Termos do Autor EloLume (originalidade, respeito a direitos autorais e transparência em obras técnicas).</span>
+              <span>Aceito os Termos do Autor EloLume (originalidade, veracidade das informações e respeito a direitos autorais).</span>
             </label>
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-2">
             <button type="button" data-action="close-author-modal" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Cancelar</button>
             <button type="submit" class="px-5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs">${
-              state.isAuthorActivated ? 'Salvar Perfil de Autor' : 'Ativar e Abrir Estúdio'
+              state.isAuthorActivated ? 'Salvar Alterações' : 'Confirmar e Abrir Estúdio'
             }</button>
           </div>
         </form>
@@ -2235,6 +2287,7 @@ export async function mount(stageElement, { store, services } = {}) {
       }
 
       if (action === 'open-author-profile-modal') {
+        state.showCreateForm = false;
         state.authorModalTrack = hasTechnicalFormationInProfile() ? 'tecnico' : 'tecnico';
         state.authorModalStudyStatus = state.profile?.author_study_status || 'cursando';
         state.showAuthorActivationModal = true;
@@ -2720,6 +2773,10 @@ export async function mount(stageElement, { store, services } = {}) {
   stageElement.addEventListener(
     'input',
     (e) => {
+      if (e.target.id === 'author-modal-cpf') {
+        e.target.value = formatCpfMask(e.target.value);
+        return;
+      }
       if (e.target.id === 'page-editor-textarea') {
         state.editorContent = e.target.value;
         state.isDirty = true;
@@ -2745,6 +2802,10 @@ export async function mount(stageElement, { store, services } = {}) {
       if (e.target.id === 'create-book-category') {
         state.createCategory = e.target.value;
         render();
+        return;
+      }
+      if (e.target.id === 'author-modal-cpf') {
+        e.target.value = formatCpfMask(e.target.value);
         return;
       }
       if (e.target.id === 'author-modal-study-status') {
@@ -2797,15 +2858,49 @@ export async function mount(stageElement, { store, services } = {}) {
         const fd = new FormData(e.target);
         const isTechTrack = state.authorModalTrack === 'tecnico';
         const authorName = String(fd.get('author_name') || '').trim();
+        const rawCpf = String(fd.get('author_cpf') || '').trim();
+        const docFile = isTechTrack ? fd.get('author_document') : null;
+
+        if (!isValidCpf(rawCpf)) {
+          showToast('CPF inválido. Confira todos os 11 dígitos e tente novamente.', 'error');
+          return;
+        }
+
+        if (isTechTrack && (!docFile || !docFile.size) && !state.profile?.author_document_url) {
+          showToast('Envie o comprovante de vínculo/formação (foto ou PDF) para concluir.', 'error');
+          return;
+        }
+
         try {
+          let uploadedDocPath = undefined;
+          if (isTechTrack && docFile && docFile.size > 0) {
+            showToast('Enviando comprovante com segurança...', 'info');
+            uploadedDocPath = await db.uploadAuthorDocument(state.user.id, docFile);
+          }
+
+          const currentStatus = state.profile?.author_verification_status;
+          const nextVerificationStatus = isTechTrack
+            ? uploadedDocPath
+              ? 'pending_review'
+              : currentStatus === 'verified'
+                ? 'verified'
+                : 'pending_review'
+            : currentStatus === 'verified'
+              ? 'verified'
+              : 'pending_review';
+
           const updatedProfile = await db.saveAuthorProfile(state.user.id, {
             fullName: authorName,
+            authorCpf: rawCpf,
             authorArea: fd.get('author_area'),
             studyStatus: isTechTrack ? fd.get('author_study_status') : null,
             qualification: isTechTrack ? fd.get('author_qualification') : null,
+            semester: isTechTrack && fd.get('author_study_status') === 'cursando' ? fd.get('author_semester') : null,
             course: isTechTrack ? fd.get('author_course') : null,
             institution: isTechTrack ? fd.get('author_institution') : null,
             registry: isTechTrack ? fd.get('author_registry') : null,
+            documentUrl: uploadedDocPath,
+            verificationStatus: nextVerificationStatus,
           });
           state.profile = updatedProfile;
           if (store?.setState) {
@@ -2818,7 +2913,7 @@ export async function mount(stageElement, { store, services } = {}) {
             state.activeBook = null;
             pushEditorialHistory();
           }
-          showToast('Perfil de Autor salvo com sucesso!', 'success');
+          showToast('Perfil de Autor ativado! Comprovante enviado para análise.', 'success');
           await loadMyBooks();
         } catch (err) {
           showToast(err.message || 'Erro ao salvar perfil de autor.', 'error');
@@ -2834,13 +2929,7 @@ export async function mount(stageElement, { store, services } = {}) {
         const isPdf = state.createSourceType === 'pdf';
         const pdfFile = isPdf ? fd.get('pdf_file') : null;
 
-        if (isTech && !hasTechnicalFormationInProfile()) {
-          state.authorModalTrack = 'tecnico';
-          state.showAuthorActivationModal = true;
-          render();
-          showToast('Informe sua formação acadêmica no Perfil de Autor antes de criar uma obra técnica.', 'info');
-          return;
-        }
+        // Formação já vinculada no Perfil de Autor durante a ativação
 
         if (isPdf && (!pdfFile || !pdfFile.size)) {
           showToast('Selecione um arquivo PDF válido.', 'error');
