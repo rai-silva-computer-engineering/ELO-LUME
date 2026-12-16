@@ -20,7 +20,7 @@ const ICONS = {
 
 const PRIMARY_ITEMS = [
   { id: 'universo', label: 'Universo', icon: ICONS.universo, route: '/' },
-  { id: 'lumeai', label: 'LumeAI', icon: ICONS.lumeai, action: 'open-lumi' },
+  { id: 'lumeai', label: 'LumeAI', imageIcon: VISUAL_ASSETS.lumeaiMenuIcon, route: '/lumeai' },
   { id: 'feeds', label: 'Feeds', icon: ICONS.feeds, route: '/social', hint: 'Mundo Social • Feeds' },
   { id: 'amigos', label: 'Amigos', icon: ICONS.amigos, route: '/social', hint: 'Mundo Social • Amigos' },
   { id: 'grupos', label: 'Grupos', icon: ICONS.grupos, route: '/social', hint: 'Mundo Social • Grupos' },
@@ -121,7 +121,7 @@ export function initSidebar(container, store) {
             <p>Precisa de ajuda para publicar um livro, ativar seu perfil de autor ou navegar pelos mundos?</p>
             <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
               <div><strong>• Publicar obra:</strong> entre no Mundo <strong>Editorial</strong> e clique em <strong>Quero Publicar</strong>.</div>
-              <div><strong>• Assistente rápido:</strong> clique no mascote <strong>LumiAI</strong> no canto inferior direito a qualquer momento.</div>
+              <div><strong>• Assistente inteligente:</strong> clique em <strong>LumeAI</strong> no menu lateral para abrir o chat dedicado.</div>
             </div>
           </div>
         `,
@@ -162,6 +162,8 @@ export function initSidebar(container, store) {
 
     if (currentRoute === '/') {
       activeShortcut = 'universo';
+    } else if (currentRoute === '/lumeai') {
+      activeShortcut = 'lumeai';
     } else if (currentRoute !== '/social') {
       activeShortcut = '';
     }
@@ -169,6 +171,7 @@ export function initSidebar(container, store) {
     const renderNavButton = (item) => {
       const isActive =
         (item.id === 'universo' && currentRoute === '/') ||
+        (item.id === 'lumeai' && currentRoute === '/lumeai') ||
         (item.route === '/social' && currentRoute === '/social' && activeShortcut === item.id);
 
       return `
@@ -191,7 +194,13 @@ export function initSidebar(container, store) {
               ? `<span class="absolute left-0 top-1/2 -translate-y-1/2 w-[3.5px] h-6 rounded-r-full bg-[#1D4ED8]"></span>`
               : ''
           }
-          <span class="${isActive ? 'text-[#1D4ED8]' : 'text-[#334155]'}">${item.icon}</span>
+          ${
+            item.imageIcon
+              ? `<img src="${item.imageIcon}" alt="${escapeText(item.label)}" class="w-6 h-6 rounded-full object-contain shrink-0 ${
+                  isActive ? 'ring-2 ring-cyan-300/80 shadow-[0_0_12px_rgba(56,189,248,0.55)]' : 'drop-shadow-[0_1px_4px_rgba(56,189,248,0.3)]'
+                }" />`
+              : `<span class="${isActive ? 'text-[#1D4ED8]' : 'text-[#334155]'}">${item.icon}</span>`
+          }
           <span class="sidebar-label truncate text-left leading-snug">${escapeText(item.label)}</span>
         </button>
       `;
