@@ -43,6 +43,12 @@ export function initHeader(container, store) {
 
   function render(state) {
     const { breadcrumb, currentRoute, profile, user, unreadNotifications } = state;
+    if (currentRoute === '/lumeai') {
+      container.classList.add('hidden');
+      container.innerHTML = '';
+      return;
+    }
+    container.classList.remove('hidden');
     const hasUnread = Number(unreadNotifications || 0) > 0;
     const firstName =
       (profile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Conta')
