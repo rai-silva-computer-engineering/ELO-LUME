@@ -30,46 +30,47 @@ async function verifySupabaseJwt(token) {
 }
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Método não permitido.' });
-  }
-
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  if (!token) {
-    return res.status(401).json({ error: 'Token de autenticação ausente.' });
-  }
-
-  const user = await verifySupabaseJwt(token);
-  if (!user?.id) {
-    return res.status(401).json({ error: 'Sessão inválida ou expirada.' });
-  }
-
-  if (!checkRateLimit(user.id)) {
-    return res.status(429).json({ error: 'Limite de requisições excedido. Tente novamente em 1 minuto.' });
-  }
-
-  const { message, context = {}, history = [] } = req.body || {};
-  if (typeof message !== 'string' || !message.trim() || message.length > 2000) {
-    return res.status(400).json({ error: 'Mensagem inválida ou acima do limite permitido.' });
-  }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return res.status(502).json({ error: 'GEMINI_API_KEY não configurada no servidor.' });
-  }
-
-  const safeHistory = Array.isArray(history)
-    ? history.slice(-6).map((item) => ({
-        role: item.role === 'model' ? 'model' : 'user',
-        parts: [{ text: String(item.text || '').slice(0, 1000) }],
-      }))
-    : [];
-
-  const systemInstruction =
-    'Você é a LumeAI, assistente educacional do ecossistema EloLume. Responda em português do Brasil de forma clara, didática e objetiva.';
-
   try {
+    if (req.method !== 'POST') {
+      return res.status(405).json({ error: 'Método não permitido.' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    if (!token) {
+      return res.status(401).json({ error: 'Token de autenticação ausente.' });
+    }
+
+    const user = await verifySupabaseJwt(token);
+    if (!user?.id) {
+      return res.status(401).json({ error: 'Sessão inválida ou expirada. Faça login novamente.' });
+    }
+
+    if (!checkRateLimit(user.id)) {
+      return res.status(429).json({ error: 'Limite de requisições excedido. Tente novamente em 1 minuto.' });
+    }
+
+    const rawBody = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const { message, context = {}, history = [] } = rawBody;
+    if (typeof message !== 'string' || !message.trim() || message.length > 2000) {
+      return res.status(400).json({ error: 'Mensagem inválida ou acima do limite permitido.' });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(502).json({ error: 'GEMINI_API_KEY não configurada na Vercel.' });
+    }
+
+    const safeHistory = Array.isArray(history)
+      ? history.slice(-6).map((item) => ({
+          role: item.role === 'model' ? 'model' : 'user',
+          parts: [{ text: String(item.text || '').slice(0, 1000) }],
+        }))
+      : [];
+
+    const systemInstruction =
+      'Você é a LumeAI, assistente educacional do ecossistema EloLume. Responda em português do Brasil de forma clara, didática e objetiva.';
+
     const geminiResp = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
@@ -88,16 +89,17 @@ export default async function handler(req, res) {
       }
     );
 
+    const data = await geminiResp.json().catch(() => ({}));
     if (!geminiResp.ok) {
-      return res.status(502).json({ error: 'Provedor de IA temporariamente indisponível.' });
+      const apiErr = data?.error?.message || `HTTP ${geminiResp.status}`;
+      return res.status(502).json({ error: `Erro do Gemini: ${apiErr}` });
     }
 
-    const data = await geminiResp.json();
     const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Não consegui gerar uma resposta agora.';
     const tokens = data?.usageMetadata?.totalTokenCount || 0;
 
     return res.status(200).json({ reply, usage: { tokens } });
   } catch (err) {
-    return res.status(502).json({ error: 'Falha ao comunicar com o serviço de IA.' });
+    return res.status(500).json({ error: `Erro interno em /api/lumi: ${err?.message || 'desconhecido'}` });
   }
 }
