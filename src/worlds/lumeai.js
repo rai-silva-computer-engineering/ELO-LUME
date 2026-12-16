@@ -1,5 +1,7 @@
 import { escapeText } from '../core/sanitize.js';
 import { VISUAL_ASSETS } from '../assets/visualAssets.js';
+import { getSession } from '../services/auth.js';
+import { openAuthModal } from '../components/authModal.js';
 
 const SUGGESTIONS = [
   {
@@ -39,9 +41,35 @@ export function mount(stageElement, { store } = {}) {
     const cleanText = String(rawText || '').trim();
     if (!cleanText || isSending) return;
 
-    const fullPrompt = attachedFile
-      ? `${cleanText}\n\n[Arquivo anexado: ${attachedFile.name}]\n${attachedFile.content.slice(0, 6000)}`
-      : cleanText;
+    let token = '';
+    try {
+      const session = await getSession();
+      token = session?.access_token || '';
+    } catch {
+      token = '';
+    }
+
+    if (!token) {
+      openAuthModal('login');
+      messages.push({
+        role: 'assistant',
+        text: 'Entre na sua conta EloLume para conversar com a LumeAI em tempo real.',
+      });
+      render();
+      scrollToBottom();
+      return;
+    }
+
+    const fullPrompt = (
+      attachedFile
+        ? `${cleanText}\n\n[Arquivo anexado: ${attachedFile.name}]\n${attachedFile.content.slice(0, 1400)}`
+        : cleanText
+    ).slice(0, 1950);
+
+    const historyPayload = messages.slice(-6).map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      text: m.text,
+    }));
 
     messages.push({
       role: 'user',
@@ -55,35 +83,33 @@ export function mount(stageElement, { store } = {}) {
 
     try {
       const state = store?.getState?.() || {};
-      const historyPayload = messages.slice(-10).map((m) => ({
-        role: m.role,
-        text: m.text,
-      }));
-
       const res = await fetch('/api/lumi', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           message: fullPrompt,
           history: historyPayload,
           context: {
-            route: '/lumeai',
+            world: 'lumeai',
             userName: state.profile?.full_name || null,
           },
         }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error('API_UNAVAILABLE');
+        throw new Error(data?.error || `Erro ao consultar a LumeAI (${res.status}).`);
       }
 
-      const data = await res.json();
       const reply = data.reply || data.text || data.message || 'Recebi sua mensagem!';
       messages.push({ role: 'assistant', text: reply });
-    } catch {
+    } catch (err) {
       messages.push({
         role: 'assistant',
-        text: 'A interface holográfica da LumeAI já está pronta! Assim que a variável GEMINI_API_KEY estiver ativa na Vercel, eu respondo suas perguntas em tempo real por aqui.',
+        text: err?.message || 'Não consegui responder agora. Tente novamente em instantes.',
       });
     } finally {
       isSending = false;
