@@ -244,12 +244,50 @@ export async function listMyBooks(authorId) {
   const client = ensureClient();
   const { data, error } = await client
     .from('books')
-    .select('*')
+    .select('*, book_chapters(count)')
     .eq('author_id', authorId)
     .order('updated_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false });
-  if (error) throw error;
-  return data || [];
+  if (error) {
+    const fallback = await client
+      .from('books')
+      .select('*')
+      .eq('author_id', authorId)
+      .order('updated_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false });
+    if (fallback.error) throw fallback.error;
+    return fallback.data || [];
+  }
+  return (data || []).map((b) => ({
+    ...b,
+    chapters_count: Array.isArray(b.book_chapters) ? Number(b.book_chapters[0]?.count || 0) : 0,
+  }));
+}
+
+export async function registerBookRead(bookId) {
+  if (!bookId) return null;
+  const client = ensureClient();
+  try {
+    const { data, error } = await client.rpc('register_book_read', { p_book_id: bookId });
+    if (error) return null;
+    return typeof data === 'number' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function countActiveLibraryAuthors() {
+  const client = ensureClient();
+  try {
+    const { data, error } = await client
+      .from('books')
+      .select('author_id')
+      .eq('status', 'published');
+    if (error || !Array.isArray(data)) return 0;
+    return new Set(data.map((r) => r.author_id).filter(Boolean)).size;
+  } catch {
+    return 0;
+  }
 }
 
 export async function getBook(bookId) {
@@ -756,6 +794,8 @@ export const db = {
   deletePost,
   listPublishedBooks,
   listMyBooks,
+  registerBookRead,
+  countActiveLibraryAuthors,
   getBook,
   createBook,
   updateBook,
