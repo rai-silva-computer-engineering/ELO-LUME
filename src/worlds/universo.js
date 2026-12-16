@@ -63,7 +63,7 @@ export function mount(stageElement) {
         </div>
 
         <!-- Ilustração Central: Globo + Livro Aberto -->
-        <div class="relative z-10 flex items-center justify-center lg:mr-20">
+        <div class="relative z-10 flex items-center justify-center lg:mr-28">
           <img
             src="${VISUAL_ASSETS.heroGlobeBook}"
             alt="Universo EloLume — globo sobre livro aberto"
@@ -75,7 +75,7 @@ export function mount(stageElement) {
         <img
           src="${VISUAL_ASSETS.lumiVoando}"
           alt="LumiAI"
-          class="elolume-lumi-float hidden sm:block absolute top-4 right-4 lg:top-6 lg:right-7 w-28 lg:w-36 h-auto object-contain select-none pointer-events-none drop-shadow-[0_12px_18px_rgba(37,99,235,0.18)]"
+          class="elolume-lumi-float hidden sm:block absolute top-4 right-4 lg:top-5 lg:right-6 w-24 lg:w-28 h-auto object-contain select-none pointer-events-none drop-shadow-[0_12px_18px_rgba(37,99,235,0.18)]"
         />
       </section>
 
