@@ -5,12 +5,12 @@ import { store } from './core/store.js';
 import { startRouter } from './core/router.js';
 import { initSidebar } from './components/sidebar.js';
 import { initHeader } from './components/header.js';
-import { initLumiWidget } from './components/lumiWidget.js';
 import { initAuthModal } from './components/authModal.js';
 import * as auth from './services/auth.js';
 import * as db from './services/db.js';
 
 import { mount as mountUniverso } from './worlds/universo.js';
+import { mount as mountLumeAI } from './worlds/lumeai.js';
 import { mount as mountEditorial } from './worlds/mundo1.js';
 import { mount as mountTecnologia } from './worlds/mundo2.js';
 import { mount as mountEducacao } from './worlds/mundo3.js';
@@ -18,7 +18,8 @@ import { mount as mountSocial } from './worlds/mundo4.js';
 import { mount as mountVideos } from './worlds/mundo5.js';
 
 const routes = {
-  '/': { path: '/', breadcrumb: 'Universo › Início', mount: mountUniverso },
+  '/': { path: '/', breadcrumb: 'Universo › Dashboard', mount: mountUniverso },
+  '/lumeai': { path: '/lumeai', breadcrumb: 'LumeAI', mount: mountLumeAI },
   '/editorial': { path: '/editorial', breadcrumb: 'Mundo Editorial › Biblioteca', mount: mountEditorial },
   '/tecnologia': { path: '/tecnologia', breadcrumb: 'Mundo Tecnologia', mount: mountTecnologia },
   '/educacao': { path: '/educacao', breadcrumb: 'Mundo Educação', mount: mountEducacao },
@@ -49,7 +50,6 @@ async function syncUserSession(session) {
 initAuthModal();
 initSidebar(document.getElementById('app-sidebar'), store);
 initHeader(document.getElementById('app-header'), store);
-initLumiWidget(document.getElementById('lumi-widget-root'), store);
 
 startRouter({
   routes,
