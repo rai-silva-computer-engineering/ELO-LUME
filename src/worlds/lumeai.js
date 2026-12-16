@@ -532,6 +532,16 @@ export function mount(stageElement, { store } = {}) {
 
   render();
 
+  try {
+    const prefill = sessionStorage.getItem('elolume_lumeai_prefill');
+    if (prefill && prefill.trim()) {
+      sessionStorage.removeItem('elolume_lumeai_prefill');
+      sendMessage(prefill.trim());
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   return () => {
     stopVoiceRecognition();
     controller.abort();
