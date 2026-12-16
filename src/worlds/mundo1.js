@@ -2371,7 +2371,7 @@ export async function mount(stageElement, { store, services } = {}) {
         ${
           showHero
             ? `<header class="editorial-hero-banner rounded-2xl overflow-hidden">
-                 <div class="px-6 pt-6 pb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                 <div class="px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                    <div class="flex items-start gap-3.5">
                      <div class="w-11 h-11 rounded-2xl bg-amber-100/90 border border-amber-200/90 text-amber-700 flex items-center justify-center shrink-0 shadow-sm">
                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true">
@@ -2379,32 +2379,30 @@ export async function mount(stageElement, { store, services } = {}) {
                        </svg>
                      </div>
                      <div>
-                       <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Mundo Editorial</h1>
-                       <p class="text-sm text-slate-600 mt-0.5">Escreva, organize e publique suas obras na nuvem.</p>
+                       <h1 class="text-2xl font-bold text-slate-900 tracking-tight">${
+                         state.tab === 'estudio' ? 'Estúdio do Autor' : 'Biblioteca Viva'
+                       }</h1>
+                       <p class="text-sm text-slate-600 mt-0.5">${
+                         state.tab === 'estudio'
+                           ? 'Escreva, organize e publique suas obras na nuvem.'
+                           : 'Explore livros, pesquisas e publicações do ecossistema EloLume.'
+                       }</p>
                      </div>
                    </div>
 
-                   <button data-action="open-publish-flow" class="self-start md:self-center inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm transition shadow-sm shrink-0">
-                     + Publicar
-                   </button>
+                   <div class="flex items-center gap-2.5 self-start md:self-center shrink-0">
+                     ${
+                       state.tab === 'estudio'
+                         ? `<button data-action="switch-tab" data-tab="biblioteca" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/80 hover:bg-white text-slate-700 border border-amber-200/90 font-medium text-xs transition">
+                              ← Biblioteca Viva
+                            </button>`
+                         : ''
+                     }
+                     <button data-action="open-publish-flow" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm transition shadow-sm">
+                       + Publicar
+                     </button>
+                   </div>
                  </div>
-
-                 <nav class="px-6 flex items-center gap-6 border-t border-amber-200/70 bg-white/45" aria-label="Abas do Mundo Editorial">
-                   <button data-action="switch-tab" data-tab="biblioteca" class="py-3 text-sm transition border-b-2 -mb-px ${
-                     state.tab === 'biblioteca'
-                       ? 'border-[#D97706] text-slate-900 font-semibold'
-                       : 'border-transparent text-slate-500 hover:text-slate-800 font-medium'
-                   }">
-                     Biblioteca Viva
-                   </button>
-                   <button data-action="enter-author-area" class="py-3 text-sm transition border-b-2 -mb-px ${
-                     state.tab === 'estudio'
-                       ? 'border-[#D97706] text-slate-900 font-semibold'
-                       : 'border-transparent text-slate-500 hover:text-slate-800 font-medium'
-                   }">
-                     Estúdio do Autor
-                   </button>
-                 </nav>
                </header>`
             : ''
         }
@@ -2489,8 +2487,10 @@ export async function mount(stageElement, { store, services } = {}) {
         if (state.tab !== 'estudio') {
           state.tab = 'estudio';
           state.activeBook = null;
+          state.showCreateForm = false;
           pushEditorialHistory();
           await loadMyBooks();
+          return;
         }
         state.createSourceType = 'studio';
         state.showCreateForm = true;
