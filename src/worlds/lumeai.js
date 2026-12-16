@@ -242,14 +242,7 @@ export function mount(stageElement, { store } = {}) {
             </button>
           </div>
 
-          <button
-            type="button"
-            id="lumeai-exit-btn"
-            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-[13px] font-medium text-slate-600 hover:text-slate-900 shadow-[0_2px_8px_rgba(15,23,42,0.04)] transition"
-          >
-            <span>←</span>
-            <span>Sair</span>
-          </button>
+
         </div>
 
         <!-- Área Holográfica Projetada a partir do menu LumeAI -->
@@ -261,6 +254,20 @@ export function mount(stageElement, { store } = {}) {
             <span class="lumeai-corner lumeai-corner-tr" aria-hidden="true"></span>
             <span class="lumeai-corner lumeai-corner-bl" aria-hidden="true"></span>
             <span class="lumeai-corner lumeai-corner-br" aria-hidden="true"></span>
+
+            <!-- Botão sutil para fechar o holograma no canto superior direito interno -->
+            <button
+              type="button"
+              id="lumeai-exit-btn"
+              title="Fechar LumeAI"
+              aria-label="Fechar LumeAI"
+              class="absolute top-5 right-5 z-30 w-9 h-9 rounded-full bg-white/85 hover:bg-white border border-slate-200/85 text-slate-500 hover:text-slate-900 shadow-[0_2px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm flex items-center justify-center transition"
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
 
             ${
               hasConversation
