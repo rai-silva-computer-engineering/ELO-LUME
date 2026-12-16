@@ -112,3 +112,92 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.65);
 }
+
+/* =========================================================
+   Tela Dedicada LumeAI — Holograma Suave em CSS Puro
+   ========================================================= */
+.lumeai-holo-beam {
+  position: absolute;
+  top: 28px;
+  left: -96px;
+  width: 240px;
+  height: 290px;
+  pointer-events: none;
+  z-index: 5;
+  background:
+    linear-gradient(108deg, rgba(251, 191, 36, 0.34) 0%, rgba(56, 189, 248, 0.24) 36%, rgba(186, 230, 253, 0.08) 72%, rgba(255, 255, 255, 0) 100%);
+  clip-path: polygon(0% 18%, 100% 0%, 100% 100%, 0% 34%);
+  filter: blur(10px);
+  opacity: 0.9;
+  animation: lumeaiBeamPulse 5.5s ease-in-out infinite;
+}
+
+.lumeai-holo-frame {
+  background:
+    radial-gradient(circle at 12% 20%, rgba(186, 230, 253, 0.35) 0%, rgba(255, 255, 255, 0) 42%),
+    radial-gradient(circle at 50% 0%, rgba(254, 240, 138, 0.22) 0%, rgba(255, 255, 255, 0) 36%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 251, 255, 0.96) 100%);
+  border: 1.5px solid rgba(125, 211, 252, 0.65);
+  box-shadow:
+    0 0 0 1px rgba(253, 224, 71, 0.25),
+    0 18px 46px rgba(37, 99, 235, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(12px);
+}
+
+.lumeai-corner {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.lumeai-corner-tl {
+  top: 10px;
+  left: 10px;
+  border-top: 2px solid rgba(251, 191, 36, 0.6);
+  border-left: 2px solid rgba(251, 191, 36, 0.6);
+  border-top-left-radius: 14px;
+}
+
+.lumeai-corner-tr {
+  top: 10px;
+  right: 10px;
+  border-top: 2px solid rgba(251, 191, 36, 0.55);
+  border-right: 2px solid rgba(56, 189, 248, 0.6);
+  border-top-right-radius: 14px;
+}
+
+.lumeai-corner-bl {
+  bottom: 10px;
+  left: 10px;
+  border-bottom: 2px solid rgba(251, 191, 36, 0.5);
+  border-left: 2px solid rgba(56, 189, 248, 0.55);
+  border-bottom-left-radius: 14px;
+}
+
+.lumeai-corner-br {
+  bottom: 10px;
+  right: 10px;
+  border-bottom: 2px solid rgba(251, 191, 36, 0.55);
+  border-right: 2px solid rgba(56, 189, 248, 0.6);
+  border-bottom-right-radius: 14px;
+}
+
+@keyframes lumeaiBeamPulse {
+  0%,
+  100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .elolume-lumi-float,
+  .lumeai-holo-beam {
+    animation: none !important;
+  }
+}
