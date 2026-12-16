@@ -201,3 +201,12 @@
     animation: none !important;
   }
 }
+
+/* =========================================================
+   Mundo Editorial — Assinatura 10% Pergaminho / Âmbar Suave
+   ========================================================= */
+.editorial-hero-banner {
+  background: linear-gradient(118deg, #fffdf7 0%, #fef6e4 100%);
+  border: 1px solid #fde68a;
+  box-shadow: 0 8px 24px rgba(217, 119, 6, 0.06);
+}
