@@ -1,5 +1,5 @@
-<!doctype html>
-<html lang="pt-BR" class="dark">
+<!DOCTYPE html>
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,21 +7,36 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,700;1,400&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
       rel="stylesheet"
     />
   </head>
-  <body class="bg-lume-bg text-slate-100 font-sans antialiased selection:bg-cyan-500/30">
-    <div id="app" class="min-h-screen flex">
-      <aside id="app-sidebar" class="w-64 shrink-0 border-r border-slate-800/80 bg-lume-surface/90 hidden md:flex flex-col"></aside>
-      <div class="flex-1 flex flex-col min-w-0">
-        <header id="app-header" class="h-16 sticky top-0 z-30 border-b border-slate-800/80 bg-lume-bg/85 backdrop-blur flex items-center px-4 gap-3"></header>
-        <main id="world-stage" class="flex-1 p-6 max-w-6xl w-full mx-auto"></main>
+  <body class="bg-[#F4F7FB] text-[#0F172A] antialiased selection:bg-blue-100 selection:text-blue-900">
+    <div id="elolume-app" class="min-h-screen flex bg-[#F4F7FB]">
+      <div
+        id="sidebar-backdrop"
+        class="fixed inset-0 z-30 bg-slate-900/30 backdrop-blur-[2px] hidden lg:hidden transition-opacity"
+      ></div>
+
+      <aside
+        id="app-sidebar"
+        class="fixed lg:sticky top-0 left-0 z-40 h-screen lg:h-[calc(100vh-24px)] lg:m-3 w-[252px] shrink-0 -translate-x-full lg:translate-x-0 transition-all duration-300 ease-out"
+      ></aside>
+
+      <div class="flex-1 min-w-0 flex flex-col min-h-screen">
+        <header
+          id="app-header"
+          class="sticky top-0 z-20 bg-[#F4F7FB]/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 h-16 flex items-center justify-between gap-4"
+        ></header>
+
+        <main
+          id="world-stage"
+          class="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-8 py-6 pb-24"
+        ></main>
       </div>
     </div>
 
     <div id="lumi-widget-root"></div>
-    <div id="toast-container" class="fixed bottom-4 left-4 z-50 flex flex-col gap-2" aria-live="polite"></div>
 
     <script type="module" src="/src/main.js"></script>
   </body>
