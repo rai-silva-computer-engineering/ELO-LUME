@@ -29,6 +29,41 @@ async function verifySupabaseJwt(token) {
   return resp.json();
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function callGeminiWithRetry(apiKey, payload, maxAttempts = 3) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+  let lastStatus = 502;
+  let lastData = {};
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      return { ok: true, status: resp.status, data };
+    }
+
+    lastStatus = resp.status;
+    lastData = data;
+
+    const isTransient = resp.status === 503 || resp.status === 429 || resp.status === 500;
+    if (!isTransient || attempt === maxAttempts) {
+      break;
+    }
+
+    await sleep(attempt * 850);
+  }
+
+  return { ok: false, status: lastStatus, data: lastData };
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') {
@@ -71,32 +106,29 @@ export default async function handler(req, res) {
     const systemInstruction =
       'Você é a LumeAI, assistente educacional do ecossistema EloLume. Responda em português do Brasil de forma clara, didática e objetiva.';
 
-    const geminiResp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemInstruction }] },
-          contents: [
-            ...safeHistory,
-            {
-              role: 'user',
-              parts: [{ text: `[Contexto: ${String(context.world || 'universo')}] ${message.trim()}` }],
-            },
-          ],
-        }),
-      }
-    );
+    const result = await callGeminiWithRetry(apiKey, {
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents: [
+        ...safeHistory,
+        {
+          role: 'user',
+          parts: [{ text: `[Contexto: ${String(context.world || 'universo')}] ${message.trim()}` }],
+        },
+      ],
+    });
 
-    const data = await geminiResp.json().catch(() => ({}));
-    if (!geminiResp.ok) {
-      const apiErr = data?.error?.message || `HTTP ${geminiResp.status}`;
+    if (!result.ok) {
+      if (result.status === 503 || result.status === 429) {
+        return res.status(503).json({
+          error: 'A LumeAI recebeu muitos pedidos neste instante. Clique em enviar novamente em alguns segundos!',
+        });
+      }
+      const apiErr = result.data?.error?.message || `HTTP ${result.status}`;
       return res.status(502).json({ error: `Erro do Gemini: ${apiErr}` });
     }
 
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Não consegui gerar uma resposta agora.';
-    const tokens = data?.usageMetadata?.totalTokenCount || 0;
+    const reply = result.data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Não consegui gerar uma resposta agora.';
+    const tokens = result.data?.usageMetadata?.totalTokenCount || 0;
 
     return res.status(200).json({ reply, usage: { tokens } });
   } catch (err) {
