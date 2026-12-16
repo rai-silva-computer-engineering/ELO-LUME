@@ -1,196 +1,332 @@
 import { navigate } from '../core/router.js';
 import { escapeText } from '../core/sanitize.js';
+import { openAuthModal } from './authModal.js';
 import { showToast } from './toast.js';
+import { VISUAL_ASSETS } from '../assets/visualAssets.js';
 
-const MAIN_NAV = [
-  {
-    path: '/',
-    label: 'Universo',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 0 0 18M12 3a14.5 14.5 0 0 1 0 18"/></svg>`,
-  },
-  {
-    path: '/editorial',
-    label: 'Editorial',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
-  },
-  {
-    path: '/tecnologia',
-    label: 'Tecnologia',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M20 9h3m-3 6h3M1 9h3m-3 6h3"/></svg>`,
-  },
-  {
-    path: '/educacao',
-    label: 'Educação',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/></svg>`,
-  },
-  {
-    path: '/social',
-    label: 'Social',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
-  },
-  {
-    path: '/videos',
-    label: 'Vídeos',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
-  },
+const COLLAPSE_STORAGE_KEY = 'elolume_sidebar_collapsed';
+
+const ICONS = {
+  universo: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6.5"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-24 12 12)"/><circle cx="15" cy="9" r="0.8" fill="currentColor"/></svg>`,
+  lumeai: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2v2"/><path d="M4.93 4.93l1.41 1.41"/><path d="M19.07 4.93l-1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M12 6a5 5 0 0 0-3 9v1a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1a5 5 0 0 0-3-9z"/></svg>`,
+  feeds: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/></svg>`,
+  amigos: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+  grupos: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3"/><circle cx="5" cy="9" r="2.2"/><circle cx="19" cy="9" r="2.2"/><path d="M7.5 20v-1.5a4.5 4.5 0 0 1 9 0V20"/><path d="M2 20v-1a3 3 0 0 1 3-3"/><path d="M22 20v-1a3 3 0 0 0-3-3"/></svg>`,
+  lembrancas: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>`,
+  assinaturas: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M4 15l2-9 6 4 6-4 2 9H4z"/></svg>`,
+  config: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  ajuda: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M4.93 4.93l4.24 4.24"/><path d="M14.83 14.83l4.24 4.24"/><path d="M14.83 9.17l4.24-4.24"/><path d="M4.93 19.07l4.24-4.24"/></svg>`,
+};
+
+const PRIMARY_ITEMS = [
+  { id: 'universo', label: 'Universo', icon: ICONS.universo, route: '/' },
+  { id: 'lumeai', label: 'LumeAI', icon: ICONS.lumeai, action: 'open-lumi' },
+  { id: 'feeds', label: 'Feeds', icon: ICONS.feeds, route: '/social', hint: 'Mundo Social • Feeds' },
+  { id: 'amigos', label: 'Amigos', icon: ICONS.amigos, route: '/social', hint: 'Mundo Social • Amigos' },
+  { id: 'grupos', label: 'Grupos', icon: ICONS.grupos, route: '/social', hint: 'Mundo Social • Grupos' },
+  { id: 'lembrancas', label: 'Lembranças', icon: ICONS.lembrancas, route: '/social', hint: 'Mundo Social • Lembranças' },
 ];
 
-const MY_SPACE = [
-  {
-    path: '/editorial',
-    label: 'Estúdio & Biblioteca',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
-  },
-  {
-    path: '/social',
-    label: 'Comunidade',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
-  },
+const SECONDARY_ITEMS = [
+  { id: 'assinaturas', label: 'Assinaturas', icon: ICONS.assinaturas, modal: 'assinaturas' },
+  { id: 'config', label: 'Configurações e Privacidade', icon: ICONS.config, modal: 'config' },
+  { id: 'ajuda', label: 'Ajuda e Suporte', icon: ICONS.ajuda, modal: 'ajuda' },
 ];
 
-const SUPPORT_LINKS = [
-  {
-    action: 'about',
-    label: 'Quem Somos',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>`,
-  },
-  {
-    action: 'events',
-    label: 'Eventos & Maratonas',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
-  },
-  {
-    action: 'help',
-    label: 'Central de Ajuda',
-    icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></svg>`,
-  },
-];
-
-function bindAssetFallback(root) {
-  root.querySelectorAll('[data-asset-img]').forEach((img) => {
-    const reveal = () => {
-      if (img.naturalWidth > 0) {
-        img.classList.remove('hidden');
-        img.nextElementSibling?.classList.add('hidden');
-      }
-    };
-    if (img.complete) reveal();
-    else img.addEventListener('load', reveal, { once: true });
-  });
+function getInitials(name) {
+  const parts = String(name || 'EL').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'EL';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 export function initSidebar(container, store) {
-  function render(state) {
-    const { currentRoute, profile } = state;
-    const level = Number(profile?.level || 1);
-    const xp = Number(profile?.xp_total || 0);
-    const streak = Number(profile?.streak_days || 0);
-    const nextXp = level * 1000;
-    const pct = Math.min(100, Math.max(8, Math.round((xp / nextXp) * 100)));
+  if (!container) return;
 
-    const renderNav = (items, checkActive = true) =>
-      items
-        .map((item) => {
-          const active = checkActive && currentRoute === item.path;
-          const cls = active
-            ? 'lume-pill-active text-cyan-200 font-semibold'
-            : 'text-slate-300/90 hover:text-white hover:bg-cyan-400/10 border border-transparent';
-          return `
-            <button type="button" data-route="${item.path}" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition ${cls}">
-              <span class="${active ? 'text-cyan-300' : 'text-slate-400'}">${item.icon}</span>
-              <span class="truncate">${escapeText(item.label)}</span>
-            </button>
-          `;
-        })
-        .join('');
+  let isCollapsed = false;
+  let activeInfoModal = null;
+  let activeShortcut = 'universo';
 
-    const supportButtons = SUPPORT_LINKS.map(
-      (item) => `
-        <button type="button" data-support="${item.action}" class="w-full flex items-center gap-3 px-3 py-1.5 rounded-xl text-xs text-slate-400 hover:text-slate-100 hover:bg-cyan-400/10 transition">
-          <span>${item.icon}</span>
-          <span class="truncate">${escapeText(item.label)}</span>
-        </button>
-      `
-    ).join('');
+  try {
+    isCollapsed = localStorage.getItem(COLLAPSE_STORAGE_KEY) === 'true';
+  } catch {
+    isCollapsed = false;
+  }
 
-    container.innerHTML = `
-      <div class="p-4 border-b border-cyan-400/15 text-center">
-        <button type="button" data-route="/" class="group inline-flex flex-col items-center focus:outline-none">
-          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-400/30 via-blue-500/30 to-indigo-600/40 border border-cyan-300/40 shadow-[0_0_24px_rgba(56,189,248,0.35)] flex items-center justify-center overflow-hidden">
-            <img data-asset-img src="/assets/logo.png" alt="Logo EloLume" class="w-full h-full object-cover hidden" />
-            <svg class="w-7 h-7 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <circle cx="12" cy="10" r="5" fill="rgba(56,189,248,0.2)"/>
-              <path d="M9 18h6M10 21h4M12 2v1M4.2 5.2l.7.7M19.8 5.2l-.7.7"/>
-            </svg>
+  function syncDrawerClasses() {
+    container.classList.toggle('is-collapsed', isCollapsed);
+  }
+
+  function closeMobileDrawer() {
+    container.classList.remove('is-mobile-open');
+    const backdrop = document.getElementById('sidebar-backdrop');
+    if (backdrop) backdrop.classList.add('hidden');
+  }
+
+  function openMobileDrawer() {
+    container.classList.add('is-mobile-open');
+    const backdrop = document.getElementById('sidebar-backdrop');
+    if (backdrop) backdrop.classList.remove('hidden');
+  }
+
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (backdrop) {
+    backdrop.addEventListener('click', closeMobileDrawer);
+  }
+
+  window.addEventListener('elolume:toggle-mobile-sidebar', () => {
+    if (container.classList.contains('is-mobile-open')) closeMobileDrawer();
+    else openMobileDrawer();
+  });
+
+  function renderInfoModal(state) {
+    if (!activeInfoModal) return '';
+    const userEmail = state.user?.email || 'Não conectado';
+    const userName = state.profile?.full_name || 'Visitante';
+
+    const contentMap = {
+      assinaturas: {
+        badge: 'Ecossistema EloLume',
+        title: 'Assinaturas e Planos',
+        body: `
+          <div class="space-y-3 text-sm text-slate-600">
+            <p>Você está no plano <strong>Explorador Gratuito</strong> com acesso ao Universo, Biblioteca Viva e ativação de Perfil de Autor.</p>
+            <div class="rounded-2xl bg-blue-50/80 border border-blue-200 p-4 space-y-1">
+              <div class="font-bold text-slate-900">EloLume Institucional & Plus (em breve)</div>
+              <p class="text-xs text-slate-600">Bibliotecas exclusivas para escolas e universidades, recursos avançados da LumiAI e ferramentas ampliadas de publicação.</p>
+            </div>
           </div>
-          <div class="mt-2 text-lg font-extrabold tracking-tight text-white">
-            Elo<span class="text-cyan-400">Lume</span>
+        `,
+      },
+      config: {
+        badge: 'Conta & Segurança',
+        title: 'Configurações e Privacidade',
+        body: `
+          <div class="space-y-3 text-sm text-slate-600">
+            <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+              <div class="text-xs text-slate-500">Nome na plataforma</div>
+              <div class="font-semibold text-slate-900">${escapeText(userName)}</div>
+              <div class="text-xs text-slate-500 pt-1">E-mail da conta</div>
+              <div class="font-medium text-slate-800">${escapeText(userEmail)}</div>
+            </div>
+            <p class="text-xs text-slate-500">Seus documentos de verificação de autor ficam em armazenamento privado protegidos por políticas de segurança (RLS).</p>
           </div>
-          <p class="text-[11px] leading-snug text-slate-400 mt-0.5 px-2">
-            Onde o conhecimento ilumina ideias e conecta mundos.
-          </p>
-        </button>
-      </div>
-
-      <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-4" aria-label="Navegação principal">
-        <div>
-          <p class="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-500">Seção Principal</p>
-          <div class="space-y-1">${renderNav(MAIN_NAV, true)}</div>
-        </div>
-
-        <div>
-          <p class="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-500">Meu Espaço</p>
-          <div class="space-y-1">${renderNav(MY_SPACE, false)}</div>
-        </div>
-
-        <div>
-          <p class="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-500">Institucional & Suporte</p>
-          <div class="space-y-0.5">${supportButtons}</div>
-        </div>
-      </nav>
-
-      <div class="p-3">
-        <div class="rounded-2xl p-3.5 bg-gradient-to-br from-blue-600/35 via-indigo-700/30 to-cyan-600/25 border border-cyan-400/30 shadow-[0_8px_24px_rgba(14,165,233,0.18)]">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="px-2 py-0.5 rounded-full bg-blue-950/80 border border-cyan-400/30 text-cyan-200 font-semibold">Nível ${level}</span>
-            <span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-200 font-semibold">${streak} dias</span>
+        `,
+      },
+      ajuda: {
+        badge: 'Suporte EloLume',
+        title: 'Ajuda e Suporte',
+        body: `
+          <div class="space-y-3 text-sm text-slate-600">
+            <p>Precisa de ajuda para publicar um livro, ativar seu perfil de autor ou navegar pelos mundos?</p>
+            <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
+              <div><strong>• Publicar obra:</strong> entre no Mundo <strong>Editorial</strong> e clique em <strong>Quero Publicar</strong>.</div>
+              <div><strong>• Assistente rápido:</strong> clique no mascote <strong>LumiAI</strong> no canto inferior direito a qualquer momento.</div>
+            </div>
           </div>
-          <p class="mt-2.5 text-xs font-bold text-white">Jornada do Conhecimento</p>
-          <div class="mt-1 flex items-center justify-between text-[11px] text-slate-300">
-            <span>Explorador</span>
-            <span class="text-cyan-300 font-medium">${xp} / ${nextXp} XP</span>
+        `,
+      },
+    };
+
+    const modal = contentMap[activeInfoModal];
+    if (!modal) return '';
+
+    return `
+      <div class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4" data-close-info="true">
+        <div class="w-full max-w-md rounded-3xl bg-white border border-slate-200 shadow-2xl p-6 space-y-4">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-blue-600">${modal.badge}</span>
+              <h3 class="text-lg font-bold text-slate-900 mt-0.5">${modal.title}</h3>
+            </div>
+            <button type="button" data-close-info="true" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
           </div>
-          <div class="mt-1.5 h-1.5 rounded-full bg-slate-900/80 overflow-hidden">
-            <div class="h-full rounded-full bg-gradient-to-r from-cyan-400 to-blue-400" style="width: ${pct}%"></div>
+          ${modal.body}
+          <div class="flex justify-end pt-2">
+            <button type="button" data-close-info="true" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">Entendi</button>
           </div>
-          <button type="button" data-support="journey" class="mt-2.5 w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-white transition">
-            Ver minha jornada →
-          </button>
         </div>
       </div>
     `;
-
-    bindAssetFallback(container);
   }
 
-  container.addEventListener('click', (event) => {
-    const routeBtn = event.target.closest('[data-route]');
-    if (routeBtn) {
-      navigate(routeBtn.dataset.route);
-      return;
+  function render(state) {
+    syncDrawerClasses();
+    const currentRoute = state.currentRoute || '/';
+    const user = state.user;
+    const profile = state.profile || {};
+    const displayName = user
+      ? profile.full_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Explorador'
+      : 'Entrar / Criar conta';
+    const roleLabel = user ? (profile.is_author ? 'Autor EloLume' : 'Explorador') : 'Acesse sua conta';
+
+    if (currentRoute === '/') {
+      activeShortcut = 'universo';
+    } else if (currentRoute !== '/social') {
+      activeShortcut = '';
     }
-    const supportBtn = event.target.closest('[data-support]');
-    if (!supportBtn) return;
 
-    const map = {
-      about: 'EloLume: ecossistema digital que integra Editorial, Tecnologia, Educação, Social e Vídeos.',
-      events: 'Eventos & Maratonas estarão integrados aos Desafios do Universo na próxima etapa.',
-      help: 'Precisa de ajuda? Clique na LumiAI no canto inferior direito.',
-      journey: 'Sua Jornada do Conhecimento evolui com leituras, trilhas e publicações nos 5 Mundos.',
+    const renderNavButton = (item) => {
+      const isActive =
+        (item.id === 'universo' && currentRoute === '/') ||
+        (item.route === '/social' && currentRoute === '/social' && activeShortcut === item.id);
+
+      return `
+        <button
+          type="button"
+          title="${escapeText(item.label)}"
+          data-nav-id="${item.id}"
+          ${item.route ? `data-route="${item.route}"` : ''}
+          ${item.action ? `data-action="${item.action}"` : ''}
+          ${item.modal ? `data-modal="${item.modal}"` : ''}
+          ${item.hint ? `data-hint="${escapeText(item.hint)}"` : ''}
+          class="sidebar-nav-btn relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] transition-all duration-150 ${
+            isActive
+              ? 'bg-[#EFF6FF] text-[#1D4ED8] font-semibold'
+              : 'text-[#1E293B] hover:bg-slate-100/80 font-medium'
+          }"
+        >
+          ${
+            isActive
+              ? `<span class="absolute left-0 top-1/2 -translate-y-1/2 w-[3.5px] h-6 rounded-r-full bg-[#1D4ED8]"></span>`
+              : ''
+          }
+          <span class="${isActive ? 'text-[#1D4ED8]' : 'text-[#334155]'}">${item.icon}</span>
+          <span class="sidebar-label truncate text-left leading-snug">${escapeText(item.label)}</span>
+        </button>
+      `;
     };
-    showToast(map[supportBtn.dataset.support] || 'Em breve no EloLume.', 'info');
-  });
 
+    container.innerHTML = `
+      <div class="h-full bg-white lg:rounded-[26px] border-r lg:border border-slate-200/85 shadow-[0_8px_30px_rgba(15,23,42,0.05)] flex flex-col overflow-hidden">
+        <!-- Topo da Sidebar: Logo + Botão Encolher Drawer -->
+        <div class="sidebar-header-row px-4 pt-5 pb-4 flex items-center justify-between gap-2 border-b border-slate-100">
+          <button type="button" data-route="/" data-nav-id="universo" class="flex items-center gap-2.5 min-w-0 text-left">
+            <img
+              src="${VISUAL_ASSETS.logoElolume}"
+              alt="EloLume"
+              class="w-10 h-10 object-contain shrink-0 mix-blend-multiply"
+            />
+            <span class="sidebar-brand-text font-display text-[21px] font-extrabold tracking-tight text-[#0B1324] truncate">
+              EloLume
+            </span>
+          </button>
+
+          <button
+            type="button"
+            id="sidebar-collapse-btn"
+            title="${isCollapsed ? 'Expandir menu' : 'Recolher menu'}"
+            aria-label="${isCollapsed ? 'Expandir menu' : 'Recolher menu'}"
+            class="hidden lg:flex w-8 h-8 rounded-lg border border-slate-200/90 hover:bg-slate-100 text-slate-600 items-center justify-center text-sm font-semibold transition shrink-0"
+          >
+            ${isCollapsed ? '»' : '«'}
+          </button>
+        </div>
+
+        <!-- Navegação Principal -->
+        <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          ${PRIMARY_ITEMS.map(renderNavButton).join('')}
+
+          <div class="my-4 border-t border-slate-100"></div>
+
+          ${SECONDARY_ITEMS.map(renderNavButton).join('')}
+        </nav>
+
+        <!-- Rodapé: Perfil do Usuário -->
+        <div class="px-3 py-3.5 border-t border-slate-100 bg-white">
+          <div class="sidebar-profile-row flex items-center justify-between gap-2.5 px-1.5 py-1 rounded-xl hover:bg-slate-50 transition">
+            <button
+              type="button"
+              id="sidebar-profile-btn"
+              class="flex items-center gap-2.5 min-w-0 text-left flex-1"
+            >
+              <div class="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                ${escapeText(getInitials(user ? displayName : 'EL'))}
+              </div>
+              <div class="sidebar-profile-meta min-w-0">
+                <div class="text-[13px] font-bold text-slate-900 truncate leading-tight">${escapeText(displayName)}</div>
+                <div class="text-[11px] text-slate-500 truncate">${escapeText(roleLabel)}</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              data-modal="config"
+              title="Configurações"
+              class="sidebar-profile-action w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-600 flex items-center justify-center shrink-0 transition"
+            >
+              ${ICONS.config}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      ${renderInfoModal(state)}
+    `;
+
+    const collapseBtn = container.querySelector('#sidebar-collapse-btn');
+    if (collapseBtn) {
+      collapseBtn.addEventListener('click', () => {
+        isCollapsed = !isCollapsed;
+        try {
+          localStorage.setItem(COLLAPSE_STORAGE_KEY, String(isCollapsed));
+        } catch {
+          // ignore
+        }
+        render(store.getState());
+      });
+    }
+
+    const profileBtn = container.querySelector('#sidebar-profile-btn');
+    if (profileBtn) {
+      profileBtn.addEventListener('click', () => {
+        closeMobileDrawer();
+        if (!store.getState().user) {
+          openAuthModal('login');
+        } else {
+          activeInfoModal = 'config';
+          render(store.getState());
+        }
+      });
+    }
+
+    container.querySelectorAll('[data-route], [data-action], [data-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const navId = btn.dataset.navId;
+        const route = btn.dataset.route;
+        const action = btn.dataset.action;
+        const modal = btn.dataset.modal;
+        const hint = btn.dataset.hint;
+
+        if (navId) activeShortcut = navId;
+        closeMobileDrawer();
+
+        if (action === 'open-lumi') {
+          window.dispatchEvent(new CustomEvent('elolume:open-lumi'));
+          return;
+        }
+        if (modal) {
+          activeInfoModal = modal;
+          render(store.getState());
+          return;
+        }
+        if (route) {
+          navigate(route);
+          if (hint) showToast(hint, 'info');
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-close-info="true"]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if (e.target === el || el.tagName === 'BUTTON') {
+          activeInfoModal = null;
+          render(store.getState());
+        }
+      });
+    });
+  }
+
+  store.subscribe(render);
   render(store.getState());
-  return store.subscribe(render);
 }
