@@ -1,7 +1,9 @@
 import { escapeText } from '../core/sanitize.js';
+import { navigate } from '../core/router.js';
 import { VISUAL_ASSETS } from '../assets/visualAssets.js';
 import { getSession } from '../services/auth.js';
 import { openAuthModal } from '../components/authModal.js';
+import { showToast } from '../components/toast.js';
 
 const SUGGESTIONS = [
   {
@@ -36,10 +38,93 @@ export function mount(stageElement, { store } = {}) {
   let messages = [];
   let isSending = false;
   let attachedFile = null;
+  let isListening = false;
+  let recognition = null;
+  let draftInputText = '';
+
+  function stopVoiceRecognition() {
+    if (recognition) {
+      try {
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        recognition.stop();
+      } catch {
+        // ignore
+      }
+      recognition = null;
+    }
+    isListening = false;
+  }
+
+  function toggleVoiceRecognition() {
+    if (isListening) {
+      stopVoiceRecognition();
+      render();
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      showToast('Seu navegador não suporta ditado por voz. Use Chrome ou Edge.', 'info');
+      return;
+    }
+
+    const inputEl = stageElement.querySelector('#lumeai-prompt-input');
+    const baseText = inputEl ? inputEl.value.trim() : draftInputText.trim();
+
+    try {
+      recognition = new SpeechRecognition();
+      recognition.lang = 'pt-BR';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+
+      isListening = true;
+      render();
+
+      recognition.onresult = (event) => {
+        let transcript = '';
+        for (let i = 0; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        const combined = baseText ? `${baseText} ${transcript.trim()}` : transcript.trim();
+        draftInputText = combined;
+        const activeInput = stageElement.querySelector('#lumeai-prompt-input');
+        if (activeInput) {
+          activeInput.value = combined;
+          activeInput.focus();
+        }
+      };
+
+      recognition.onerror = (event) => {
+        stopVoiceRecognition();
+        render();
+        if (event.error === 'not-allowed') {
+          showToast('Permita o acesso ao microfone no navegador para falar com a LumeAI.', 'error');
+        } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          showToast('Não consegui capturar sua voz agora. Tente novamente.', 'info');
+        }
+      };
+
+      recognition.onend = () => {
+        stopVoiceRecognition();
+        render();
+      };
+
+      recognition.start();
+    } catch {
+      stopVoiceRecognition();
+      render();
+      showToast('Não foi possível iniciar o microfone.', 'error');
+    }
+  }
 
   async function sendMessage(rawText) {
     const cleanText = String(rawText || '').trim();
     if (!cleanText || isSending) return;
+
+    stopVoiceRecognition();
+    draftInputText = '';
 
     let token = '';
     try {
@@ -53,6 +138,7 @@ export function mount(stageElement, { store } = {}) {
       openAuthModal('login');
       messages.push({
         role: 'assistant',
+        isError: true,
         text: 'Entre na sua conta EloLume para conversar com a LumeAI em tempo real.',
       });
       render();
@@ -66,10 +152,13 @@ export function mount(stageElement, { store } = {}) {
         : cleanText
     ).slice(0, 1950);
 
-    const historyPayload = messages.slice(-6).map((m) => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      text: m.text,
-    }));
+    const historyPayload = messages
+      .filter((m) => !m.isError)
+      .slice(-6)
+      .map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        text: m.text,
+      }));
 
     messages.push({
       role: 'user',
@@ -109,6 +198,7 @@ export function mount(stageElement, { store } = {}) {
     } catch (err) {
       messages.push({
         role: 'assistant',
+        isError: true,
         text: err?.message || 'Não consegui responder agora. Tente novamente em instantes.',
       });
     } finally {
@@ -130,7 +220,7 @@ export function mount(stageElement, { store } = {}) {
 
     stageElement.innerHTML = `
       <div class="relative flex flex-col min-h-[calc(100vh-48px)]">
-        <!-- Topo 100% limpo: apenas botão mobile (no celular) e "+ Nova conversa" -->
+        <!-- Topo 100% limpo: "+ Nova conversa" na esquerda e "Sair" na direita -->
         <div class="flex items-center justify-between gap-3 mb-5 relative z-20">
           <div class="flex items-center gap-2.5">
             <button
@@ -151,16 +241,22 @@ export function mount(stageElement, { store } = {}) {
               <span>Nova conversa</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            id="lumeai-exit-btn"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-[13px] font-medium text-slate-600 hover:text-slate-900 shadow-[0_2px_8px_rgba(15,23,42,0.04)] transition"
+          >
+            <span>←</span>
+            <span>Sair</span>
+          </button>
         </div>
 
         <!-- Área Holográfica Projetada a partir do menu LumeAI -->
         <div class="relative flex-1 flex flex-col">
-          <!-- Feixe de luz azul-ciano/dourado saindo do item LumeAI do menu lateral -->
           <div class="lumeai-holo-beam hidden lg:block" aria-hidden="true"></div>
 
-          <!-- Moldura Holográfica Leve -->
           <section class="lumeai-holo-frame relative flex-1 flex flex-col rounded-[28px] px-5 sm:px-10 pt-6 sm:pt-8 pb-6 overflow-hidden">
-            <!-- Cantos luminosos sutis -->
             <span class="lumeai-corner lumeai-corner-tl" aria-hidden="true"></span>
             <span class="lumeai-corner lumeai-corner-tr" aria-hidden="true"></span>
             <span class="lumeai-corner lumeai-corner-bl" aria-hidden="true"></span>
@@ -169,7 +265,6 @@ export function mount(stageElement, { store } = {}) {
             ${
               hasConversation
                 ? `
-                  <!-- Marca d'água translúcida do mascote no fundo (nunca atrapalha a leitura) -->
                   <div class="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0">
                     <img
                       src="${VISUAL_ASSETS.lumiWidget}"
@@ -178,7 +273,6 @@ export function mount(stageElement, { store } = {}) {
                     />
                   </div>
 
-                  <!-- Histórico real da conversa -->
                   <div
                     id="lumeai-chat-scroll"
                     class="relative z-10 flex-1 overflow-y-auto max-h-[calc(100vh-250px)] pr-1 space-y-4 pb-4 max-w-3xl w-full mx-auto"
@@ -205,7 +299,9 @@ export function mount(stageElement, { store } = {}) {
                                 alt="LumeAI"
                                 class="w-8 h-8 rounded-full object-contain shrink-0 mt-0.5 shadow-xs"
                               />
-                              <div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-white/95 border border-sky-100 text-slate-800 px-4 py-3 text-sm shadow-[0_4px_16px_rgba(15,23,42,0.04)] space-y-2">
+                              <div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-white/95 border ${
+                                msg.isError ? 'border-amber-200 text-amber-900' : 'border-sky-100 text-slate-800'
+                              } px-4 py-3 text-sm shadow-[0_4px_16px_rgba(15,23,42,0.04)] space-y-2">
                                 ${formatAssistantReply(msg.text)}
                               </div>
                             </div>
@@ -228,7 +324,6 @@ export function mount(stageElement, { store } = {}) {
                   </div>
                 `
                 : `
-                  <!-- Estado Inicial: Mascote suave + "Precisa de uma luz?" + 4 sugestões 2x2 -->
                   <div class="relative z-10 flex-1 flex flex-col items-center justify-center text-center max-w-2xl w-full mx-auto py-4 sm:py-6">
                     <img
                       src="${VISUAL_ASSETS.lumiWidget}"
@@ -261,7 +356,7 @@ export function mount(stageElement, { store } = {}) {
                 `
             }
 
-            <!-- Barra ampla na base ("Pergunte qualquer coisa à LumeAI...") -->
+            <!-- Barra ampla na base: Anexo + Input + Microfone (voz) + Botão Azul de Enviar -->
             <div class="relative z-20 mt-4 max-w-2xl w-full mx-auto">
               ${
                 attachedFile
@@ -276,7 +371,9 @@ export function mount(stageElement, { store } = {}) {
 
               <form
                 id="lumeai-composer-form"
-                class="flex items-center gap-2 bg-white rounded-2xl border border-slate-200/95 shadow-[0_8px_28px_rgba(15,23,42,0.08)] px-3 py-2 focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100 transition"
+                class="flex items-center gap-2 bg-white rounded-2xl border ${
+                  isListening ? 'border-rose-300 ring-2 ring-rose-100' : 'border-slate-200/95'
+                } shadow-[0_8px_28px_rgba(15,23,42,0.08)] px-3 py-2 focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100 transition"
               >
                 <input
                   id="lumeai-file-input"
@@ -299,9 +396,28 @@ export function mount(stageElement, { store } = {}) {
                   id="lumeai-prompt-input"
                   type="text"
                   autocomplete="off"
-                  placeholder="Pergunte qualquer coisa à LumeAI..."
+                  value="${escapeText(draftInputText)}"
+                  placeholder="${isListening ? 'Ouvindo sua voz... pode falar' : 'Pergunte qualquer coisa à LumeAI...'}"
                   class="flex-1 bg-transparent text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none py-1.5"
                 />
+
+                <button
+                  type="button"
+                  id="lumeai-mic-btn"
+                  title="${isListening ? 'Parar gravação de voz' : 'Falar por microfone'}"
+                  aria-label="${isListening ? 'Parar gravação de voz' : 'Falar por microfone'}"
+                  class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition ${
+                    isListening
+                      ? 'bg-rose-50 text-rose-600 border border-rose-200 animate-pulse'
+                      : 'hover:bg-slate-100 text-slate-500 hover:text-slate-800'
+                  }"
+                >
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                    <line x1="12" x2="12" y1="19" y2="22"/>
+                  </svg>
+                </button>
 
                 <button
                   type="submit"
@@ -323,15 +439,32 @@ export function mount(stageElement, { store } = {}) {
   }
 
   stageElement.addEventListener(
+    'input',
+    (e) => {
+      if (e.target.id === 'lumeai-prompt-input') {
+        draftInputText = e.target.value;
+      }
+    },
+    { signal }
+  );
+
+  stageElement.addEventListener(
     'click',
     (e) => {
       if (e.target.closest('#lumeai-mobile-menu-btn')) {
         window.dispatchEvent(new CustomEvent('elolume:toggle-mobile-sidebar'));
         return;
       }
+      if (e.target.closest('#lumeai-exit-btn')) {
+        stopVoiceRecognition();
+        navigate('/');
+        return;
+      }
       if (e.target.closest('#lumeai-new-chat-btn')) {
+        stopVoiceRecognition();
         messages = [];
         attachedFile = null;
+        draftInputText = '';
         isSending = false;
         render();
         return;
@@ -343,6 +476,10 @@ export function mount(stageElement, { store } = {}) {
       if (e.target.closest('#lumeai-remove-attachment')) {
         attachedFile = null;
         render();
+        return;
+      }
+      if (e.target.closest('#lumeai-mic-btn')) {
+        toggleVoiceRecognition();
         return;
       }
       const suggestionBtn = e.target.closest('[data-suggestion]');
@@ -380,6 +517,7 @@ export function mount(stageElement, { store } = {}) {
       const text = input?.value?.trim();
       if (!text) return;
       input.value = '';
+      draftInputText = '';
       sendMessage(text);
     },
     { signal }
@@ -388,6 +526,7 @@ export function mount(stageElement, { store } = {}) {
   render();
 
   return () => {
+    stopVoiceRecognition();
     controller.abort();
   };
 }
