@@ -218,14 +218,17 @@ export async function listPublishedBooks({ category = null, search = '' } = {}) 
     .order('published_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false });
 
-  if (category && category !== 'Todas') {
-    query = query.eq('category', category);
-  }
-
   const { data, error } = await query;
   if (error) throw error;
 
   let rows = data || [];
+  if (category && category !== 'Todas') {
+    rows = rows.filter(
+      (b) =>
+        b.category === category ||
+        (Array.isArray(b.categories) && b.categories.includes(category))
+    );
+  }
   const term = search.trim().toLowerCase();
   if (term) {
     rows = rows.filter(
@@ -233,7 +236,8 @@ export async function listPublishedBooks({ category = null, search = '' } = {}) 
         (b.title || '').toLowerCase().includes(term) ||
         (b.subtitle || '').toLowerCase().includes(term) ||
         (b.synopsis || '').toLowerCase().includes(term) ||
-        (b.category || '').toLowerCase().includes(term)
+        (b.category || '').toLowerCase().includes(term) ||
+        (Array.isArray(b.categories) && b.categories.some((c) => String(c).toLowerCase().includes(term)))
     );
   }
 
@@ -304,10 +308,12 @@ export async function getBook(bookId) {
 
 export async function createBook({
   authorId,
+  authorName = 'Autor EloLume',
   title,
   subtitle = '',
   synopsis = '',
   category = 'Geral / Ensaio Livre',
+  categories = null,
   sourceType = 'studio',
   copyrightDeclaration = null,
   allowDownload = false,
@@ -322,15 +328,23 @@ export async function createBook({
 }) {
   const client = ensureClient();
   const now = new Date().toISOString();
+  const normalizedCategories =
+    Array.isArray(categories) && categories.length
+      ? [...new Set(categories.map((c) => String(c).trim()).filter(Boolean))].slice(0, 3)
+      : [category || 'Geral / Ensaio Livre'];
+  const primaryCategory = normalizedCategories[0] || 'Geral / Ensaio Livre';
+  const safeAuthorName = String(authorName || 'Autor EloLume').trim() || 'Autor EloLume';
 
   const { data, error } = await client
     .from('books')
     .insert({
       author_id: authorId,
+      author: safeAuthorName,
       title: title.trim(),
       subtitle: subtitle.trim() || null,
       synopsis: synopsis.trim() || null,
-      category,
+      category: primaryCategory,
+      categories: normalizedCategories,
       source_type: sourceType === 'pdf' ? 'pdf' : 'studio',
       copyright_declaration: copyrightDeclaration || null,
       allow_download: Boolean(allowDownload),
