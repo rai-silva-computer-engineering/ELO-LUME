@@ -254,6 +254,14 @@ export async function mount(stageElement, { store, services } = {}) {
     showCreateForm: false,
     createSourceType: 'studio', // 'studio' | 'pdf'
     createCategory: TECHNICAL_CATEGORIES[0],
+    createCategories: [TECHNICAL_CATEGORIES[0]],
+    createDraft: {
+      title: '',
+      subtitle: '',
+      synopsis: '',
+      copyrightDeclaration: 'original_author',
+      allowDownload: false,
+    },
     createStudyStatus: 'cursando',
     activeBook: null,
     structure: { chapters: [], pages: [], references: [] },
@@ -824,7 +832,7 @@ export async function mount(stageElement, { store, services } = {}) {
           <article class="rounded-2xl bg-white border border-slate-200 p-4 flex flex-col gap-3 shadow-sm hover:border-amber-300 hover:shadow-md transition">
             ${renderBookCoverHtml(book, book.author.full_name, true)}
             <div class="flex flex-wrap gap-1.5">
-              <span class="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Vitrine EloLume</span>
+              <span class="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Vitrine Lume</span>
             </div>
             <p class="text-xs text-slate-600 line-clamp-2 leading-relaxed">${escapeHtml(book.synopsis)}</p>
             <button data-action="read-showcase" data-book-id="${book.id}" class="mt-auto w-full py-2 rounded-xl bg-slate-100 hover:bg-amber-50 text-slate-800 hover:text-amber-800 border border-slate-200 hover:border-amber-200 text-xs font-semibold transition">
@@ -890,7 +898,7 @@ export async function mount(stageElement, { store, services } = {}) {
           state.publishedBooks.length === 0 && !state.loading && showcaseCards
             ? `<section class="space-y-3">
                  <div class="flex items-center justify-between">
-                   <h2 class="text-sm font-semibold text-slate-800">Vitrine Editorial EloLume</h2>
+                   <h2 class="text-sm font-semibold text-slate-800">Vitrine Lume</h2>
                    <span class="text-xs text-slate-500">Acervo demonstrativo inicial</span>
                  </div>
                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${showcaseCards}</div>
@@ -1220,18 +1228,29 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function renderCreateBookForm() {
     if (!state.showCreateForm) return '';
-    const isTech = isTechnicalCategory(state.createCategory);
+    const selectedCats =
+      Array.isArray(state.createCategories) && state.createCategories.length
+        ? state.createCategories
+        : [TECHNICAL_CATEGORIES[0]];
+    const isTech = selectedCats.some((c) => isTechnicalCategory(c));
     const isPdf = state.createSourceType === 'pdf';
+    const draft = state.createDraft || {
+      title: '',
+      subtitle: '',
+      synopsis: '',
+      copyrightDeclaration: 'original_author',
+      allowDownload: false,
+    };
 
     return `
-      <div class="fixed inset-0 z-50 bg-white/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+      <div class="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-start justify-center p-4 sm:py-8 overflow-y-auto">
         <form id="form-create-book" class="rounded-2xl bg-white border border-slate-200 shadow-2xl p-6 space-y-4 w-full max-w-xl my-auto">
           <div class="flex items-start justify-between gap-3">
             <div>
-              <h3 class="text-lg font-bold text-slate-900">Publicar Nova Obra</h3>
-              <p class="text-xs text-slate-500 mt-0.5">Escolha escrever no Estúdio na nuvem ou enviar um livro pronto em PDF.</p>
+              <h3 class="text-lg font-bold text-slate-900">Escrever Nova Obra</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Crie seu rascunho privado no Estúdio na nuvem ou suba um livro pronto em PDF.</p>
             </div>
-            <button type="button" data-action="toggle-create-form" aria-label="Fechar" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">✕</button>
+            <button type="button" data-action="close-create-form" aria-label="Fechar" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">✕</button>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1248,7 +1267,7 @@ export async function mount(stageElement, { store, services } = {}) {
                 ? 'border-amber-500 bg-amber-50/70 text-slate-900 ring-1 ring-amber-400/40'
                 : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white hover:border-slate-300'
             }">
-              <strong class="block text-xs font-semibold text-slate-900">Publicar obra em PDF</strong>
+              <strong class="block text-xs font-semibold text-slate-900">Enviar obra em PDF</strong>
               <span class="text-[11px] text-slate-500">Subir arquivo PDF pronto (até 30 MB)</span>
             </button>
           </div>
@@ -1256,19 +1275,39 @@ export async function mount(stageElement, { store, services } = {}) {
           <div class="space-y-3">
             <div>
               <label class="block text-xs font-medium text-slate-700 mb-1">Título do Livro *</label>
-              <input name="title" required placeholder="Ex.: Fundamentos de Engenharia de Sistemas" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500" />
+              <input name="title" data-draft-field="title" required value="${escapeHtml(draft.title)}" placeholder="Ex.: A Engenharia da Criação" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500" />
             </div>
             <div>
               <label class="block text-xs font-medium text-slate-700 mb-1">Subtítulo (opcional)</label>
-              <input name="subtitle" placeholder="Ex.: Uma abordagem prática do conceito à arquitetura" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500" />
+              <input name="subtitle" data-draft-field="subtitle" value="${escapeHtml(draft.subtitle)}" placeholder="Ex.: Por que Deus não programa o amor?" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500" />
             </div>
             <div>
-              <label class="block text-xs font-medium text-slate-700 mb-1">Área / Categoria *</label>
-              <select name="category" id="create-book-category" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">
-                ${ALL_CATEGORIES.map(
-                  (cat) => `<option value="${escapeHtml(cat)}" ${state.createCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
-                ).join('')}
-              </select>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-medium text-slate-700">Áreas / Categorias * <span class="font-normal text-slate-500">(selecione de 1 a 3)</span></label>
+                <span class="text-[11px] font-semibold text-amber-700">${selectedCats.length}/3 selecionada(s)</span>
+              </div>
+              <div class="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                ${ALL_CATEGORIES.map((cat) => {
+                  const active = selectedCats.includes(cat);
+                  return `
+                    <button
+                      type="button"
+                      data-action="toggle-create-category"
+                      data-category="${escapeHtml(cat)}"
+                      class="px-2.5 py-1 rounded-full text-xs border transition ${
+                        active
+                          ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-sm'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:text-amber-800'
+                      }"
+                    >
+                      ${active ? '✓ ' : ''}${escapeHtml(cat)}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">Área principal: <strong class="text-slate-700">${escapeHtml(selectedCats[0])}</strong>${
+                selectedCats.length > 1 ? ` • Complementares: ${escapeHtml(selectedCats.slice(1).join(', '))}` : ''
+              }</p>
             </div>
 
             ${
@@ -1280,14 +1319,14 @@ export async function mount(stageElement, { store, services } = {}) {
                      </div>
                      <div>
                        <label class="block text-xs font-medium text-slate-700 mb-1">Declaração de Direitos Autorais *</label>
-                       <select name="copyright_declaration" required class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900">
-                         <option value="original_author">Sou o autor original desta obra</option>
-                         <option value="licensed">Tenho autorização / licença do titular para publicar</option>
-                         <option value="public_domain">Obra em Domínio Público ou licença aberta (Creative Commons)</option>
+                       <select name="copyright_declaration" data-draft-field="copyrightDeclaration" required class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900">
+                         <option value="original_author" ${draft.copyrightDeclaration === 'original_author' ? 'selected' : ''}>Sou o autor original desta obra</option>
+                         <option value="licensed" ${draft.copyrightDeclaration === 'licensed' ? 'selected' : ''}>Tenho autorização / licença do titular para publicar</option>
+                         <option value="public_domain" ${draft.copyrightDeclaration === 'public_domain' ? 'selected' : ''}>Obra em Domínio Público ou licença aberta (Creative Commons)</option>
                        </select>
                      </div>
                      <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                       <input type="checkbox" name="allow_download" class="accent-amber-600" />
+                       <input type="checkbox" name="allow_download" data-draft-field="allowDownload" ${draft.allowDownload ? 'checked' : ''} class="accent-amber-600" />
                        <span>Permitir que leitores baixem o arquivo PDF (se desmarcado, fica somente leitura online)</span>
                      </label>
                    </div>`
@@ -1304,12 +1343,12 @@ export async function mount(stageElement, { store, services } = {}) {
 
             <div>
               <label class="block text-xs font-medium text-slate-700 mb-1">Sinopse (opcional)</label>
-              <textarea name="synopsis" rows="3" placeholder="Sobre o que é esta obra?" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500"></textarea>
+              <textarea name="synopsis" data-draft-field="synopsis" rows="3" placeholder="Sobre o que é esta obra?" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-amber-500">${escapeHtml(draft.synopsis)}</textarea>
             </div>
           </div>
 
           <div class="flex items-center justify-end gap-2.5 pt-2">
-            <button type="button" data-action="toggle-create-form" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition">
+            <button type="button" data-action="close-create-form" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition">
               Cancelar
             </button>
             <button type="submit" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm transition shadow-sm">
@@ -1403,7 +1442,7 @@ export async function mount(stageElement, { store, services } = {}) {
                   isPublished
                     ? `<p class="text-xs text-slate-500 flex items-center gap-2">
                          <span class="font-medium text-slate-700">${formatReadsCount(book.reads_count)}</span>
-                         ${book.category ? `<span>• ${escapeHtml(book.category)}</span>` : ''}
+                         ${(Array.isArray(book.categories) && book.categories.length ? book.categories.join(' • ') : book.category) ? `<span>• ${escapeHtml(Array.isArray(book.categories) && book.categories.length ? book.categories.join(' • ') : book.category)}</span>` : ''}
                        </p>`
                     : `<p class="text-xs text-slate-500">${draftMeta}</p>`
                 }
@@ -1469,7 +1508,7 @@ export async function mount(stageElement, { store, services } = {}) {
                          ? 'Você ainda não começou nenhuma obra.'
                          : 'Nenhuma obra encontrada neste filtro.'
                      }</p>
-                     <p class="text-xs text-slate-500">Use o botão <strong>+ Publicar</strong> no topo para escrever no Estúdio ou subir um livro em PDF.</p>
+                     <p class="text-xs text-slate-500">Use o botão <strong>+ Escrever Livro</strong> no topo para começar no Estúdio ou subir um livro em PDF.</p>
                    </div>`
             }
           </section>
@@ -2211,7 +2250,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
             ${
               isTechTrack
-                ? `<div class="rounded-xl bg-indigo-950/50 border border-amber-200 p-3.5 space-y-3">
+                ? `<div class="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 space-y-3">
                      <p class="text-[11px] text-amber-900">Informe sua formação e envie um comprovante de vínculo (foto ou PDF). O arquivo fica privado para conferência da EloLume.</p>
                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                        <div>
@@ -2399,7 +2438,7 @@ export async function mount(stageElement, { store, services } = {}) {
                          : ''
                      }
                      <button data-action="open-publish-flow" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm transition shadow-sm">
-                       + Publicar
+                       ${state.tab === 'estudio' ? '+ Escrever Livro' : '+ Publicar'}
                      </button>
                    </div>
                  </div>
@@ -2575,6 +2614,44 @@ export async function mount(stageElement, { store, services } = {}) {
         pushEditorialHistory();
         if (state.tab === 'biblioteca') await loadBiblioteca();
         else await loadMyBooks();
+        return;
+      }
+
+      if (action === 'close-create-form') {
+        state.showCreateForm = false;
+        state.createDraft = {
+          title: '',
+          subtitle: '',
+          synopsis: '',
+          copyrightDeclaration: 'original_author',
+          allowDownload: false,
+        };
+        state.createCategories = [TECHNICAL_CATEGORIES[0]];
+        render();
+        return;
+      }
+
+      if (action === 'toggle-create-category') {
+        const cat = btn.dataset.category;
+        if (!cat) return;
+        const curr = Array.isArray(state.createCategories) ? [...state.createCategories] : [];
+        const idx = curr.indexOf(cat);
+        if (idx >= 0) {
+          if (curr.length <= 1) {
+            showToast('Mantenha pelo menos 1 área selecionada.', 'info');
+            return;
+          }
+          curr.splice(idx, 1);
+        } else {
+          if (curr.length >= 3) {
+            showToast('Selecione no máximo 3 áreas para a obra.', 'info');
+            return;
+          }
+          curr.push(cat);
+        }
+        state.createCategories = curr;
+        state.createCategory = curr[0];
+        render();
         return;
       }
 
@@ -3051,8 +3128,24 @@ export async function mount(stageElement, { store, services } = {}) {
   );
 
   stageElement.addEventListener(
+    'input',
+    (e) => {
+      const field = e.target?.dataset?.draftField;
+      if (field && state.createDraft) {
+        state.createDraft[field] = e.target.type === 'checkbox' ? Boolean(e.target.checked) : e.target.value;
+      }
+    },
+    { signal }
+  );
+
+  stageElement.addEventListener(
     'change',
     async (e) => {
+      const draftField = e.target?.dataset?.draftField;
+      if (draftField && state.createDraft) {
+        state.createDraft[draftField] = e.target.type === 'checkbox' ? Boolean(e.target.checked) : e.target.value;
+        return;
+      }
       if (e.target.id === 'bib-category') {
         state.filterCategory = e.target.value;
         await loadBiblioteca();
@@ -3183,12 +3276,14 @@ export async function mount(stageElement, { store, services } = {}) {
       if (e.target.id === 'form-create-book') {
         if (!state.user) return;
         const fd = new FormData(e.target);
-        const category = fd.get('category');
-        const isTech = isTechnicalCategory(category);
+        const selectedCats =
+          Array.isArray(state.createCategories) && state.createCategories.length
+            ? state.createCategories.slice(0, 3)
+            : [TECHNICAL_CATEGORIES[0]];
+        const category = selectedCats[0];
+        const isTech = selectedCats.some((c) => isTechnicalCategory(c));
         const isPdf = state.createSourceType === 'pdf';
         const pdfFile = isPdf ? fd.get('pdf_file') : null;
-
-        // Formação já vinculada no Perfil de Autor durante a ativação
 
         if (isPdf && (!pdfFile || !pdfFile.size)) {
           showToast('Selecione um arquivo PDF válido.', 'error');
@@ -3196,13 +3291,21 @@ export async function mount(stageElement, { store, services } = {}) {
         }
 
         const p = state.profile || {};
+        const authorName =
+          p.full_name ||
+          state.user?.user_metadata?.full_name ||
+          state.user?.email?.split('@')[0] ||
+          'Autor EloLume';
+
         try {
           let created = await db.createBook({
             authorId: state.user.id,
-            title: fd.get('title'),
-            subtitle: fd.get('subtitle') || '',
-            synopsis: fd.get('synopsis') || '',
+            authorName,
+            title: String(fd.get('title') || state.createDraft?.title || '').trim(),
+            subtitle: String(fd.get('subtitle') || state.createDraft?.subtitle || '').trim(),
+            synopsis: String(fd.get('synopsis') || state.createDraft?.synopsis || '').trim(),
             category,
+            categories: selectedCats,
             sourceType: isPdf ? 'pdf' : 'studio',
             copyrightDeclaration: isPdf ? fd.get('copyright_declaration') : null,
             allowDownload: isPdf ? Boolean(fd.get('allow_download')) : false,
@@ -3221,6 +3324,14 @@ export async function mount(stageElement, { store, services } = {}) {
           }
 
           state.showCreateForm = false;
+          state.createDraft = {
+            title: '',
+            subtitle: '',
+            synopsis: '',
+            copyrightDeclaration: 'original_author',
+            allowDownload: false,
+          };
+          state.createCategories = [TECHNICAL_CATEGORIES[0]];
           showToast(isPdf ? 'PDF enviado e obra criada!' : 'Livro criado na nuvem!', 'success');
           await openBookInStudio(created);
         } catch (err) {
@@ -3350,7 +3461,7 @@ export async function mount(stageElement, { store, services } = {}) {
     unsubscribe = store.subscribe(() => {
       const prevId = state.user?.id;
       syncUserFromStore();
-      if (state.user?.id !== prevId) {
+      if (state.user?.id !== prevId && !state.showCreateForm && !state.showAuthorActivationModal) {
         const params = new URLSearchParams(window.location.search);
         if (params.get('tab') === 'estudio' || state.tab === 'estudio') {
           restoreFromUrl();
