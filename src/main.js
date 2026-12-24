@@ -16,6 +16,7 @@ import { mount as mountTecnologia } from './worlds/mundo2.js';
 import { mount as mountEducacao } from './worlds/mundo3.js';
 import { mount as mountSocial } from './worlds/mundo4.js';
 import { mount as mountVideos } from './worlds/mundo5.js';
+import { mount as mountSobre } from './worlds/sobre.js';
 
 const routes = {
   '/': { path: '/', breadcrumb: 'Universo › Dashboard', mount: mountUniverso },
@@ -25,6 +26,7 @@ const routes = {
   '/educacao': { path: '/educacao', breadcrumb: 'Mundo Educação', mount: mountEducacao },
   '/social': { path: '/social', breadcrumb: 'Mundo Social', mount: mountSocial },
   '/videos': { path: '/videos', breadcrumb: 'Mundo Vídeos', mount: mountVideos },
+  '/sobre': { path: '/sobre', breadcrumb: 'Universo / Sobre a EloLume', mount: mountSobre },
 };
 
 async function syncUserSession(session) {
