@@ -16,6 +16,7 @@ const ICONS = {
   assinaturas: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M4 15l2-9 6 4 6-4 2 9H4z"/></svg>`,
   config: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
   ajuda: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M4.93 4.93l4.24 4.24"/><path d="M14.83 14.83l4.24 4.24"/><path d="M14.83 9.17l4.24-4.24"/><path d="M4.93 19.07l4.24-4.24"/></svg>`,
+  sobre: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`,
 };
 
 const PRIMARY_ITEMS = [
@@ -31,6 +32,7 @@ const SECONDARY_ITEMS = [
   { id: 'assinaturas', label: 'Assinaturas', icon: ICONS.assinaturas, modal: 'assinaturas' },
   { id: 'config', label: 'Configurações e Privacidade', icon: ICONS.config, modal: 'config' },
   { id: 'ajuda', label: 'Ajuda e Suporte', icon: ICONS.ajuda, modal: 'ajuda' },
+  { id: 'sobre', label: 'Sobre a EloLume', icon: ICONS.sobre, route: '/sobre' },
 ];
 
 function getInitials(name) {
@@ -164,6 +166,8 @@ export function initSidebar(container, store) {
       activeShortcut = 'universo';
     } else if (currentRoute === '/lumeai') {
       activeShortcut = 'lumeai';
+    } else if (currentRoute === '/sobre') {
+      activeShortcut = 'sobre';
     } else if (currentRoute !== '/social') {
       activeShortcut = '';
     }
@@ -172,6 +176,7 @@ export function initSidebar(container, store) {
       const isActive =
         (item.id === 'universo' && currentRoute === '/') ||
         (item.id === 'lumeai' && currentRoute === '/lumeai') ||
+        (item.id === 'sobre' && currentRoute === '/sobre') ||
         (item.route === '/social' && currentRoute === '/social' && activeShortcut === item.id);
 
       return `
