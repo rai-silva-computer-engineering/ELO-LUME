@@ -273,6 +273,7 @@ export async function mount(stageElement, { store, services } = {}) {
     editorFullscreen: false,
     editorSplitPct: 50,
     editorChapterMenuOpen: false,
+    editorPageMenuOpen: false,
     overviewTab: 'capitulos', // 'capitulos' | 'abertura' | 'referencias'
     showCoverModal: false,
     coverCropDataUrl: null,
@@ -2126,13 +2127,16 @@ export async function mount(stageElement, { store, services } = {}) {
 
     let tabContent = '';
     if (activeTab === 'capitulos') {
+      const introDisplayTitle = intro && intro.title && intro.title.trim().toLowerCase() !== 'introdução'
+        ? `Introdução — ${escapeHtml(intro.title)}`
+        : 'Introdução';
       const introCard = intro
         ? `<article class="rounded-2xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-4 shadow-sm hover:border-amber-300 transition">
              <div class="space-y-1.5">
                <div class="flex items-start justify-between gap-2">
                  <div class="flex items-center gap-2 min-w-0">
                    <span class="text-slate-500 text-base shrink-0">📁</span>
-                   <h4 class="text-sm font-bold text-slate-900 truncate">Introdução</h4>
+                   <h4 class="text-sm font-bold text-slate-900 truncate" title="${introDisplayTitle}">${introDisplayTitle}</h4>
                  </div>
                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
                    intro.is_finished
@@ -2142,9 +2146,13 @@ export async function mount(stageElement, { store, services } = {}) {
                </div>
                <p class="text-xs text-slate-500">${intro.pages.length === 1 ? '1 página' : `${intro.pages.length} páginas`}</p>
              </div>
-             <div class="pt-3 border-t border-slate-100 flex items-center gap-2">
+             <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                <button data-action="select-page" data-chapter-id="${intro.id}" data-page-id="${intro.pages[0]?.id || ''}" class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold transition">
                  Editar
+               </button>
+               <button data-action="rename-chapter" data-chapter-id="${intro.id}" title="Definir título da Introdução" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center gap-1 text-xs font-medium transition">
+                 <span>✎</span>
+                 <span>Título</span>
                </button>
              </div>
            </article>`
@@ -2610,7 +2618,7 @@ export async function mount(stageElement, { store, services } = {}) {
                   } class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition ${
                     hasText ? '' : 'opacity-45 cursor-not-allowed'
                   }">
-                     Salvar e criar Próxima Página →
+                     Criar próxima página →
                    </button>`
             }
           </div>
@@ -2903,18 +2911,29 @@ export async function mount(stageElement, { store, services } = {}) {
     const hasPrev = pageIndex > 0;
     const hasNext = pageIndex >= 0 && pageIndex < ch.pages.length - 1;
     const hasText = String(state.editorContent || '').trim().length > 0;
-    const pillLabel = `${sectionBadge(ch)} • Pág. ${pg.page_number} de ${totalPagesInCh}`;
+    const sectionLabel = sectionBadge(ch);
+    const isIntroOrSpecial =
+      ch.section_type === 'introduction' ||
+      ch.section_type === 'preface' ||
+      ch.section_type === 'dedication' ||
+      ch.section_type === 'conclusion';
+    const sectionUpperLabel = isIntroOrSpecial
+      ? sectionLabel.toUpperCase()
+      : `CAPÍTULO ${ch.chapter_number}`;
+    const displaySectionTitle =
+      ch.title && ch.title.trim() ? ch.title.trim() : sectionLabel;
+
     const saveText = state.saving
       ? 'Salvando...'
       : state.isDirty
-      ? 'Alterações não salvas'
-      : 'Salvo na nuvem ✓';
+      ? 'Não salvo'
+      : 'Salvo ✓';
     const saveCls =
       state.saving || state.isDirty ? 'text-amber-700' : 'text-emerald-700';
 
     const compactToolbar = [
       { key: 'formula_block', label: 'Σ Fórmula' },
-      { key: 'formula_inline', label: '$x$ Inline' },
+      { key: 'formula_inline', label: 'x Inline' },
       { key: 'diagram', label: '◆ Diagrama' },
       { key: 'table', label: '⊞ Tabela' },
       { key: 'code', label: '</> Código' },
@@ -2923,128 +2942,105 @@ export async function mount(stageElement, { store, services } = {}) {
       { key: 'bold', label: 'B' },
     ];
 
-    const menuChaptersHtml = (state.structure?.chapters || [])
-      .map((item) => {
-        const pagesBtns = (item.pages || [])
-          .map(
-            (p) => `
-              <button
-                type="button"
-                data-action="editor-menu-select-page"
-                data-chapter-id="${item.id}"
-                data-page-id="${p.id}"
-                class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition ${
-                  item.id === ch.id && p.id === pg.id
-                    ? 'bg-amber-100 text-amber-900 font-semibold'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }"
-              >
-                <span>Página ${p.page_number}</span>
-                <span class="text-[10px] text-slate-400">${countWords(p.content)} pal.</span>
-              </button>
-            `
-          )
-          .join('');
-        return `
-          <div class="border-b border-slate-100 last:border-b-0 pb-2 mb-2 last:pb-0 last:mb-0">
-            <div class="px-2 pb-1 flex items-center justify-between gap-2">
-              <span class="text-[11px] font-bold text-slate-800 truncate">${escapeHtml(sectionBadge(item))} — ${escapeHtml(item.title)}</span>
-              ${item.is_finished ? '<span class="text-[10px] text-emerald-700 font-semibold shrink-0">✓</span>' : ''}
-            </div>
-            <div class="space-y-0.5 pl-1">${pagesBtns}</div>
-            <button
-              type="button"
-              data-action="editor-menu-add-page"
-              data-chapter-id="${item.id}"
-              class="mt-1 px-2.5 py-1 text-[11px] font-medium text-amber-700 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition"
-            >
-              + Nova página neste capítulo
-            </button>
-          </div>
-        `;
-      })
+    const footerPagesHtml = (ch.pages || [])
+      .map(
+        (p) => `
+          <button
+            type="button"
+            data-action="footer-select-page"
+            data-chapter-id="${ch.id}"
+            data-page-id="${p.id}"
+            class="w-full text-left px-3 py-1.5 rounded-lg text-xs flex items-center justify-between gap-3 transition ${
+              p.id === pg.id
+                ? 'bg-amber-100 text-amber-900 font-semibold'
+                : 'text-slate-700 hover:bg-slate-100'
+            }"
+          >
+            <span>Página ${p.page_number}</span>
+            <span class="text-[10px] text-slate-400">${countWords(p.content)} pal.</span>
+          </button>
+        `
+      )
       .join('');
 
     const splitPct = Math.min(75, Math.max(25, Number(state.editorSplitPct) || 50));
     const outerCls = state.editorFullscreen
-      ? 'fixed inset-0 z-50 bg-white flex flex-col w-screen h-screen overflow-hidden'
-      : 'flex flex-col w-full h-screen bg-white overflow-hidden';
+      ? 'fixed inset-0 z-50 bg-white flex flex-col w-screen h-[100dvh] overflow-hidden'
+      : 'flex flex-col w-full h-[100dvh] max-h-[100dvh] bg-white overflow-hidden';
+
+    const previewHeaderHtml =
+      pg.page_number === 1
+        ? `<div class="text-center pt-4 pb-6">
+             <span class="block text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400 mb-2">${escapeHtml(sectionUpperLabel)}</span>
+             <h1 class="text-2xl sm:text-[28px] font-bold font-serif text-slate-900 tracking-tight leading-snug">${escapeHtml(displaySectionTitle)}</h1>
+           </div>`
+        : `<div class="flex items-center justify-between gap-4 pb-3 mb-6 border-b border-slate-200/80 text-[11px] uppercase tracking-[0.14em] text-slate-400 font-medium">
+             ${
+               pg.page_number % 2 === 0
+                 ? `<span class="text-slate-600 font-semibold truncate">${escapeHtml(book.title)}</span>
+                    <span class="truncate text-right">${escapeHtml(displaySectionTitle)}</span>`
+                 : `<span class="truncate">${escapeHtml(book.title)}</span>
+                    <span class="text-slate-600 font-semibold truncate text-right">${escapeHtml(displaySectionTitle)}</span>`
+             }
+           </div>`;
 
     return `
       <div id="elolume-fullscreen-editor" class="${outerCls}">
-        <!-- BARRA 1: Topo fino pergaminho (~48px) -->
+        <!-- BARRA 1: Topo único pergaminho (~48px) -->
         <header class="h-12 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-3 border-b border-[#FDE68A] bg-[#FFFDF7] relative z-30">
           <div class="flex items-center gap-2 min-w-0">
             <button
               type="button"
               data-action="show-overview"
-              class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 text-slate-800 border border-amber-200/80 text-xs font-semibold shrink-0 transition"
+              title="Voltar para a Mesa do Autor"
+              aria-label="Voltar para a Mesa do Autor"
+              class="w-8 h-8 rounded-lg bg-white hover:bg-amber-50 text-slate-700 border border-amber-200/80 flex items-center justify-center text-sm font-semibold shrink-0 transition"
             >
-              ← Mesa do Autor
+              ←
             </button>
-            <h2 class="text-xs sm:text-sm font-bold text-slate-900 truncate max-w-[200px] sm:max-w-[320px]">
-              ${escapeHtml(book.title)}
-            </h2>
-            <span class="text-slate-300 select-none shrink-0">›</span>
-
-            <div class="relative shrink-0">
-              <button
-                type="button"
-                data-action="toggle-editor-chapter-menu"
-                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FEF3C7] hover:bg-amber-200/80 border border-amber-300/80 text-amber-900 text-xs font-semibold transition"
-              >
-                <span>${escapeHtml(pillLabel)}</span>
-                <span class="text-[10px]">▾</span>
-              </button>
-
-              ${
-                state.editorChapterMenuOpen
-                  ? `<div class="absolute left-0 top-full mt-1.5 w-72 max-h-[65vh] overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl p-3 z-50 space-y-2">
-                       <div class="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                         <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Capítulos e Páginas</span>
-                         <button type="button" data-action="close-editor-chapter-menu" class="text-xs text-slate-400 hover:text-slate-700 px-1">✕</button>
-                       </div>
-                       <div>${menuChaptersHtml}</div>
-                       <form id="form-editor-quick-chapter" class="pt-2 border-t border-slate-100 flex gap-1.5">
-                         <input
-                           name="chapter_title"
-                           placeholder="Novo capítulo..."
-                           class="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-amber-500"
-                         />
-                         <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 transition">+ Cap.</button>
-                       </form>
-                       <button
-                         type="button"
-                         data-action="show-overview"
-                         class="w-full py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium transition"
-                       >
-                         Abrir Mesa do Autor (capa e referências)
-                       </button>
-                     </div>`
-                  : ''
-              }
-            </div>
+            <span class="px-2.5 py-1 rounded-full bg-[#FEF3C7] border border-amber-200/80 text-amber-900 text-xs font-semibold shrink-0 select-none">
+              Mesa do Autor
+            </span>
+            <button
+              type="button"
+              data-action="edit-book-title-inline"
+              title="Editar título do livro"
+              class="inline-flex items-center gap-1.5 min-w-0 group text-left px-1.5 py-1 rounded-lg hover:bg-amber-100/60 transition"
+            >
+              <span class="text-xs sm:text-sm font-bold text-slate-900 truncate max-w-[160px] sm:max-w-[260px]">${escapeHtml(book.title)}</span>
+              <span class="text-slate-400 group-hover:text-amber-700 text-xs shrink-0">✎</span>
+            </button>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0">
-            <span id="editor-save-status" class="hidden sm:inline text-xs font-medium ${saveCls} whitespace-nowrap">${saveText}</span>
-            ${
-              book.status !== 'published'
-                ? `<button
-                     type="button"
-                     data-action="open-publish"
-                     class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition shadow-sm"
-                   >
-                     Publicar Livro
-                   </button>`
-                : ''
-            }
+          <div class="flex items-center gap-2 shrink-0 min-w-0">
+            <button
+              type="button"
+              data-action="rename-chapter"
+              data-chapter-id="${ch.id}"
+              title="Editar título da seção/capítulo"
+              class="hidden md:inline-flex items-center gap-1.5 min-w-0 group text-right px-1.5 py-1 rounded-lg hover:bg-amber-100/60 transition"
+            >
+              <span class="text-xs sm:text-sm font-medium text-slate-800 truncate max-w-[220px] lg:max-w-[320px]">${escapeHtml(displaySectionTitle)}</span>
+              <span class="text-slate-400 group-hover:text-amber-700 text-xs shrink-0">✎</span>
+            </button>
+            <button
+              type="button"
+              data-action="toggle-chapter-finished"
+              data-chapter-id="${ch.id}"
+              class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold border transition shrink-0 ${
+                ch.is_finished
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
+              }"
+            >
+              ${ch.is_finished ? 'Concluído ✓' : `Finalizar ${escapeHtml(sectionLabel)}`}
+            </button>
             <button
               type="button"
               data-action="toggle-editor-fullscreen"
               title="${state.editorFullscreen ? 'Sair da tela cheia (Esc)' : 'Tela cheia'}"
               aria-label="${state.editorFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}"
-              class="w-8 h-8 rounded-lg bg-white hover:bg-amber-50 text-slate-700 border border-slate-200 flex items-center justify-center text-sm transition"
+              class="w-8 h-8 rounded-lg bg-white hover:bg-amber-50 text-slate-700 border border-slate-200 flex items-center justify-center text-sm shrink-0 transition"
             >
               ${state.editorFullscreen ? '✕' : '⛶'}
             </button>
@@ -3061,7 +3057,7 @@ export async function mount(stageElement, { store, services } = {}) {
                     type="button"
                     data-action="insert-snippet"
                     data-snippet="${t.key}"
-                    class="px-2 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition whitespace-nowrap"
+                    class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition whitespace-nowrap"
                   >
                     ${escapeHtml(t.label)}
                   </button>
@@ -3070,7 +3066,7 @@ export async function mount(stageElement, { store, services } = {}) {
               .join('')}
           </div>
 
-          <div class="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 border border-slate-200/70 shrink-0">
+          <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 shrink-0">
             ${[
               { id: 'write', label: 'Escrever' },
               { id: 'split', label: 'Dividido' },
@@ -3096,31 +3092,19 @@ export async function mount(stageElement, { store, services } = {}) {
           </div>
         </div>
 
-        <!-- ÁREA DIVIDIDA 50% / 50% (100% altura restante, rolagem independente) -->
-        <div id="editor-split-container" class="flex-1 min-h-0 flex w-full overflow-hidden">
+        <!-- ÁREA DIVIDIDA 50% / 50% (largura total, rolagem independente) -->
+        <div id="editor-split-container" class="flex-1 min-h-0 flex w-full overflow-hidden bg-white">
           ${
             state.editorMode !== 'preview'
               ? `<div
                    id="editor-pane-left"
                    style="${state.editorMode === 'split' ? `width:${splitPct}%;` : 'width:100%;'}"
-                   class="h-full min-h-0 min-w-0 flex flex-col bg-white"
+                   class="h-full min-h-0 min-w-0 flex flex-col bg-[#FCFCFB]"
                  >
-                   <div class="shrink-0 px-5 pt-3 pb-2 border-b border-slate-100 bg-slate-50/40 flex items-center gap-2">
-                     <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-800 shrink-0">${escapeHtml(sectionBadge(ch))}</span>
-                     <span class="text-slate-300 select-none shrink-0">•</span>
-                     <input
-                       id="editor-chapter-title-input"
-                       type="text"
-                       value="${escapeHtml(ch.title || '')}"
-                       data-chapter-id="${ch.id}"
-                       placeholder="Título da ${escapeHtml(sectionBadge(ch))} (ex.: Quando a Engenharia encontra a Teologia)"
-                       class="flex-1 min-w-0 bg-transparent border-0 text-sm font-semibold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-0"
-                     />
-                   </div>
                    <textarea
                      id="page-editor-textarea"
-                     placeholder="Escreva aqui o conteúdo desta página... Aceita Markdown, fórmulas ($E=mc^2$ ou $$...$$) e diagramas (\`\`\`mermaid)."
-                     class="w-full h-full flex-1 resize-none border-0 bg-white px-5 py-4 text-[14.5px] font-mono leading-relaxed text-slate-900 placeholder-slate-400 focus:outline-none overflow-y-auto"
+                     placeholder="Escreva aqui o texto desta página... (aceita Markdown, fórmulas $E=mc^2$ ou $$...$$ e diagramas)"
+                     class="w-full h-full flex-1 resize-none border-0 bg-[#FCFCFB] px-7 sm:px-10 py-7 text-[15.5px] font-sans leading-[1.75] text-slate-800 placeholder-slate-400 focus:outline-none overflow-y-auto"
                    >${escapeHtml(state.editorContent)}</textarea>
                  </div>`
               : ''
@@ -3131,7 +3115,7 @@ export async function mount(stageElement, { store, services } = {}) {
               ? `<div
                    id="editor-split-divider"
                    title="Arraste para redimensionar"
-                   class="w-1.5 shrink-0 bg-slate-200/90 hover:bg-amber-400 active:bg-amber-500 cursor-col-resize relative transition-colors select-none"
+                   class="w-1.5 shrink-0 bg-slate-200/80 hover:bg-amber-400 active:bg-amber-500 cursor-col-resize relative transition-colors select-none"
                  ></div>`
               : ''
           }
@@ -3141,78 +3125,76 @@ export async function mount(stageElement, { store, services } = {}) {
               ? `<div
                    id="editor-pane-right"
                    style="${state.editorMode === 'split' ? `width:${100 - splitPct}%;` : 'width:100%;'}"
-                   class="h-full min-h-0 min-w-0 overflow-y-auto bg-white"
+                   class="h-full min-h-0 min-w-0 overflow-y-auto bg-white flex flex-col"
                  >
-                   <div class="max-w-3xl mx-auto px-6 sm:px-10 pt-5 pb-10">
-                     <div class="flex items-center justify-between gap-4 pb-2.5 mb-5 border-b border-slate-200/90 text-[11px] uppercase tracking-widest text-slate-400 font-medium">
-                       <span class="${pg.page_number % 2 === 0 ? 'text-slate-600 font-semibold' : ''} truncate">${escapeHtml(book.title)}</span>
-                       <span id="editor-preview-running-title" class="${pg.page_number % 2 === 1 ? 'text-slate-600 font-semibold' : ''} truncate text-right">${escapeHtml(ch.title || sectionBadge(ch))}</span>
-                     </div>
-                     ${
-                       pg.page_number === 1
-                         ? `<div class="mb-5">
-                              <span class="block text-[11px] font-bold uppercase tracking-widest text-amber-700 mb-1">${escapeHtml(sectionBadge(ch))}</span>
-                              <h1 id="editor-preview-chapter-heading" class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight leading-tight">${escapeHtml(ch.title || sectionBadge(ch))}</h1>
-                            </div>`
-                         : ''
-                     }
+                   <div class="w-full flex-1 flex flex-col px-7 sm:px-12 pt-6 pb-8">
+                     ${previewHeaderHtml}
                      <div
                        id="page-editor-live-preview"
-                       class="elolume-rich-prose"
+                       class="flex-1 elolume-rich-prose font-serif text-[15.5px] leading-[1.8] text-slate-800"
                      >${renderEditorialHtml(state.editorContent)}</div>
+                     <div class="pt-8 mt-auto text-center text-xs text-slate-400 select-none">
+                       ${pg.page_number}
+                     </div>
                    </div>
                  </div>`
               : ''
           }
         </div>
 
-        <!-- BARRA 3: Rodapé fino de navegação entre páginas (~44px) -->
-        <footer class="h-11 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-3 border-t border-[#FDE68A] bg-[#FFFDF7] relative z-20">
-          <div class="flex items-center gap-2 min-w-0">
-            ${
-              hasPrev
-                ? `<button type="button" data-action="prev-page" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-amber-200/80 text-slate-800 text-xs font-medium shrink-0 transition">
-                     ← Anterior
-                   </button>`
-                : ''
-            }
-            <span class="text-xs font-semibold text-slate-700 whitespace-nowrap">Pág. ${pg.page_number} de ${totalPagesInCh}</span>
+        <!-- BARRA 3: Rodapé fixo sempre visível (~44px) -->
+        <footer class="h-11 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-3 border-t border-[#FDE68A] bg-[#FFFDF7] relative z-30">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="relative shrink-0">
+              <button
+                type="button"
+                data-action="toggle-editor-page-menu"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-amber-100/70 text-xs font-semibold text-slate-800 transition whitespace-nowrap"
+              >
+                <span>Pág. ${pg.page_number} de ${totalPagesInCh}</span>
+                <span class="text-[10px] text-slate-500">▾</span>
+              </button>
+              ${
+                state.editorPageMenuOpen
+                  ? `<div class="absolute left-0 bottom-full mb-1.5 w-52 max-h-60 overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl p-2 z-50 space-y-0.5">
+                       <div class="px-2 pb-1 mb-1 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                         Ir para página
+                       </div>
+                       ${footerPagesHtml}
+                     </div>`
+                  : ''
+              }
+            </div>
             <span class="text-slate-300 select-none hidden sm:inline">•</span>
             <span id="editor-word-count" class="text-xs text-slate-500 hidden sm:inline whitespace-nowrap">${countWords(state.editorContent)} palavras</span>
-            ${
-              ch.pages.length > 1
-                ? `<button type="button" data-action="delete-page" data-page-id="${pg.id}" class="text-[11px] text-rose-500 hover:text-rose-700 ml-1 shrink-0 hidden md:inline">Excluir página</button>`
-                : ''
-            }
+            <span class="text-slate-300 select-none hidden sm:inline">•</span>
+            <span id="editor-save-status" class="text-xs font-medium ${saveCls} whitespace-nowrap">${saveText}</span>
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              data-action="toggle-chapter-finished"
-              data-chapter-id="${ch.id}"
-              class="hidden sm:inline-flex items-center px-3 py-1 rounded-lg text-xs font-medium border transition ${
-                ch.is_finished
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
+              data-action="prev-page"
+              ${hasPrev ? '' : 'disabled'}
+              class="px-3 py-1.5 rounded-lg border text-xs font-medium transition ${
+                hasPrev
+                  ? 'bg-white hover:bg-amber-50 border-slate-200 text-slate-800'
+                  : 'bg-white/60 border-slate-200/70 text-slate-300 cursor-not-allowed'
               }"
             >
-              ${ch.is_finished ? 'Concluído ✓' : `Finalizar ${escapeHtml(sectionBadge(ch))}`}
-            </button>
-            <button type="button" data-action="save-page" class="px-3 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium transition">
-              Salvar
+              ← Página anterior
             </button>
             ${
               hasNext
-                ? `<button id="btn-next-or-create-page" type="button" data-mode="next" data-action="next-page" class="px-3.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition">
+                ? `<button id="btn-next-or-create-page" type="button" data-mode="next" data-action="next-page" class="px-3.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-amber-200/90 border border-amber-300 text-amber-900 font-semibold text-xs transition">
                      Próxima página →
                    </button>`
                 : `<button id="btn-next-or-create-page" type="button" data-mode="create" data-action="save-and-create-next-page" ${
                     hasText ? '' : 'disabled'
-                  } class="px-3.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition ${
+                  } class="px-3.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-amber-200/90 border border-amber-300 text-amber-900 font-semibold text-xs transition ${
                     hasText ? '' : 'opacity-45 cursor-not-allowed'
                   }">
-                     Salvar e criar Próxima Página →
+                     Criar próxima página →
                    </button>`
             }
           </div>
@@ -3444,6 +3426,43 @@ export async function mount(stageElement, { store, services } = {}) {
           exitBrowserFullscreenIfActive();
         }
         render();
+        return;
+      }
+
+      if (action === 'edit-book-title-inline' && state.activeBook) {
+        const currentTitle = state.activeBook.title || '';
+        const newTitle = window.prompt('Novo título do livro:', currentTitle);
+        if (!newTitle || !newTitle.trim() || newTitle.trim() === currentTitle) return;
+        try {
+          const trimmed = newTitle.trim();
+          await db.updateBook(state.activeBook.id, { title: trimmed });
+          state.activeBook = { ...state.activeBook, title: trimmed };
+          showToast('Título do livro atualizado.', 'success');
+          render();
+        } catch (err) {
+          showToast(err.message || 'Erro ao atualizar título do livro.', 'error');
+        }
+        return;
+      }
+
+      if (action === 'toggle-editor-page-menu') {
+        state.editorPageMenuOpen = !state.editorPageMenuOpen;
+        render();
+        return;
+      }
+
+      if (action === 'footer-select-page') {
+        const chId = btn.dataset.chapterId;
+        const pgId = btn.dataset.pageId;
+        state.editorPageMenuOpen = false;
+        const ta = stageElement.querySelector('#page-editor-textarea');
+        if (ta) state.editorContent = ta.value;
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) {
+          render();
+          return;
+        }
+        await openPageInEditor(chId, pgId);
         return;
       }
 
@@ -3762,6 +3781,7 @@ export async function mount(stageElement, { store, services } = {}) {
       }
 
       if (action === 'show-overview') {
+        state.editorPageMenuOpen = false;
         const saved = await saveCurrentPageIfNeeded(true);
         if (!saved) return;
         state.studioView = 'overview';
@@ -4035,7 +4055,13 @@ export async function mount(stageElement, { store, services } = {}) {
         const ch = getActiveChapter();
         if (!ch) return;
         const idx = ch.pages.findIndex((p) => p.id === state.activePageId);
-        if (idx > 0) await openPageInEditor(ch.id, ch.pages[idx - 1].id);
+        if (idx <= 0) return;
+        state.editorPageMenuOpen = false;
+        const ta = stageElement.querySelector('#page-editor-textarea');
+        if (ta) state.editorContent = ta.value;
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        await openPageInEditor(ch.id, ch.pages[idx - 1].id);
         return;
       }
 
@@ -4043,16 +4069,23 @@ export async function mount(stageElement, { store, services } = {}) {
         const ch = getActiveChapter();
         if (!ch) return;
         const idx = ch.pages.findIndex((p) => p.id === state.activePageId);
-        if (idx >= 0 && idx < ch.pages.length - 1) {
-          await openPageInEditor(ch.id, ch.pages[idx + 1].id);
-        }
+        if (idx < 0 || idx >= ch.pages.length - 1) return;
+        state.editorPageMenuOpen = false;
+        const ta = stageElement.querySelector('#page-editor-textarea');
+        if (ta) state.editorContent = ta.value;
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        await openPageInEditor(ch.id, ch.pages[idx + 1].id);
         return;
       }
 
       if (action === 'save-and-create-next-page') {
+        const ta = stageElement.querySelector('#page-editor-textarea');
+        if (ta) state.editorContent = ta.value;
         if (!state.editorContent.trim()) return;
         const ch = getActiveChapter();
         if (!ch) return;
+        state.editorPageMenuOpen = false;
         const saved = await saveCurrentPageIfNeeded(true);
         if (!saved) return;
         try {
