@@ -2968,20 +2968,10 @@ export async function mount(stageElement, { store, services } = {}) {
       ? 'fixed inset-0 z-50 bg-white flex flex-col w-screen h-[100dvh] overflow-hidden'
       : 'flex flex-col w-full h-[100dvh] max-h-[100dvh] bg-white overflow-hidden';
 
-    const previewHeaderHtml =
-      pg.page_number === 1
-        ? `<div class="text-center pb-4">
-             <span class="block text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400/90">${escapeHtml(sectionUpperLabel)}</span>
-           </div>`
-        : `<div class="flex items-center justify-between gap-4 pb-3 mb-6 border-b border-slate-200/80 text-[11px] uppercase tracking-[0.14em] text-slate-400 font-medium">
-             ${
-               pg.page_number % 2 === 0
-                 ? `<span class="text-slate-600 font-semibold truncate">${escapeHtml(book.title)}</span>
-                    <span class="truncate text-right">${escapeHtml(displaySectionTitle)}</span>`
-                 : `<span class="truncate">${escapeHtml(book.title)}</span>
-                    <span class="text-slate-600 font-semibold truncate text-right">${escapeHtml(displaySectionTitle)}</span>`
-             }
-           </div>`;
+    const previewHeaderHtml = `
+      <div class="text-center pb-4">
+        <span class="block text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400/90">${escapeHtml(sectionUpperLabel)}</span>
+      </div>`;
 
     return `
       <div id="elolume-fullscreen-editor" class="${outerCls}">
