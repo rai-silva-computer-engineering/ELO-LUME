@@ -150,6 +150,32 @@ function ensureEditorialStyles() {
       display: inline-block;
       vertical-align: middle;
     }
+    .elolume-figure {
+      margin: 1.5rem auto;
+      text-align: center;
+      max-width: 100%;
+    }
+    .elolume-figure img {
+      display: block;
+      margin: 0 auto;
+      max-width: 100%;
+      max-height: 560px;
+      height: auto;
+      object-fit: contain;
+      mix-blend-mode: multiply;
+    }
+    .elolume-figure figcaption {
+      margin-top: 0.55rem;
+      font-size: 0.85rem;
+      line-height: 1.45;
+      color: #475569;
+      text-align: center;
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+    .elolume-figure figcaption strong {
+      color: #0f172a;
+      font-weight: 700;
+    }
     .elolume-mermaid-host {
       margin: 1rem 0;
       padding: 1rem;
@@ -303,6 +329,24 @@ export function renderEditorialHtml(rawText) {
       const code = mermaidBlocks[Number(idxStr)] || '';
       const encoded = encodeURIComponent(code);
       return `<div class="elolume-mermaid-host" data-mermaid-code="${escapeAttr(encoded)}"><span class="text-xs text-slate-400">Desenhando diagrama...</span></div>`;
+    }
+  );
+
+  // Converter imagens em blocos <figure> de livro impresso (mescladas na página + legenda)
+  safeHtml = safeHtml.replace(
+    /<p>\s*(<img\s+[^>]*>)\s*<\/p>/gi,
+    (_, imgTag) => {
+      const altMatch = imgTag.match(/alt="([^"]*)"/i);
+      const rawAlt = altMatch ? altMatch[1].trim() : '';
+      let captionHtml = '';
+      if (rawAlt) {
+        const formattedAlt = rawAlt.replace(
+          /^((?:Figura|Imagem|Quadro|Tabela|Ilustra[cç][aã]o)\s+[^:–-]+[:–-]?)/i,
+          '<strong>$1</strong>'
+        );
+        captionHtml = `<figcaption>${formattedAlt}</figcaption>`;
+      }
+      return `<figure class="elolume-figure">${imgTag}${captionHtml}</figure>`;
     }
   );
 
