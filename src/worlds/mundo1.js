@@ -369,7 +369,10 @@ export async function mount(stageElement, { store, services } = {}) {
     }
   }
 
+  let restoreSeq = 0;
+
   async function restoreFromUrl() {
+    const mySeq = ++restoreSeq;
     isRestoringHistory = true;
     try {
       const params = new URLSearchParams(window.location.search);
@@ -409,49 +412,72 @@ export async function mount(stageElement, { store, services } = {}) {
 
       if (tab === 'estudio') {
         if (!state.user) {
+          // Aguarda sessão inicial sem sobrescrever a URL (evita perder ?tab=estudio&book=... no Ctrl+R)
           state.tab = 'biblioteca';
           state.activeBook = null;
           state.myBooks = [];
           await loadBiblioteca();
+          if (mySeq !== restoreSeq) return;
           return;
         }
-        if (!checkAuthorActivated() && typeof db?.getProfile === 'function') {
-          try {
-            const freshProfile = await db.getProfile(state.user.id);
-            if (freshProfile) {
-              state.profile = freshProfile;
-              if (store?.setState) store.setState({ profile: freshProfile });
-              state.isAuthorActivated = Boolean(freshProfile.is_author);
+
+        // 1. Garante perfil atualizado antes de verificar se é autor
+        if (!checkAuthorActivated()) {
+          const profileFetcher = db?.fetchMyProfile || db?.getProfile;
+          if (typeof profileFetcher === 'function') {
+            try {
+              const freshProfile = await profileFetcher(state.user.id);
+              if (mySeq !== restoreSeq) return;
+              if (freshProfile) {
+                state.profile = freshProfile;
+                if (store?.setState) store.setState({ profile: freshProfile });
+                state.isAuthorActivated = Boolean(freshProfile.is_author);
+              }
+            } catch {
+              // segue para verificação pelo livro abaixo
             }
-          } catch {
-            // Se falhar rede momentaneamente, cai no fluxo normal abaixo
           }
         }
-        if (!checkAuthorActivated()) {
+
+        // 2. Se já há um bookId na URL (ex.: Ctrl+R no editor), carrega o livro direto
+        // Se o livro pertence ao usuário logado, abre direto sem nunca travar no modal de perfil
+        let preloadedBook = null;
+        if (bookId) {
+          preloadedBook =
+            (state.activeBook?.id === bookId && state.activeBook) ||
+            state.myBooks.find((b) => b.id === bookId) ||
+            null;
+          if (!preloadedBook) {
+            try {
+              preloadedBook = await db.getBook(bookId);
+              if (mySeq !== restoreSeq) return;
+            } catch {
+              preloadedBook = null;
+            }
+          }
+          if (preloadedBook && preloadedBook.author_id === state.user.id) {
+            state.isAuthorActivated = true;
+          }
+        }
+
+        if (!checkAuthorActivated() && !(preloadedBook && preloadedBook.author_id === state.user.id)) {
+          if (mySeq !== restoreSeq) return;
           state.tab = 'biblioteca';
           state.activeBook = null;
           state.authorModalTrack = 'tecnico';
           state.authorModalStudyStatus = state.profile?.author_study_status || 'cursando';
           state.showAuthorActivationModal = true;
-          pushEditorialHistory(true);
           await loadBiblioteca();
           return;
         }
+
         if (bookId) {
-          let book =
-            (state.activeBook?.id === bookId && state.activeBook) ||
-            state.myBooks.find((b) => b.id === bookId);
-          if (!book) {
-            try {
-              book = await db.getBook(bookId);
-            } catch {
-              book = null;
-            }
-          }
+          const book = preloadedBook;
           if (book) {
             if (state.activeBook?.id !== book.id) {
               state.activeBook = book;
               state.structure = await db.listBookStructure(book.id);
+              if (mySeq !== restoreSeq) return;
             }
             if (view === 'editor' && chId) {
               const ch = state.structure.chapters.find((c) => c.id === chId);
@@ -486,7 +512,9 @@ export async function mount(stageElement, { store, services } = {}) {
       state.activeBook = null;
       await loadBiblioteca();
     } finally {
-      isRestoringHistory = false;
+      if (mySeq === restoreSeq) {
+        isRestoringHistory = false;
+      }
     }
   }
 
@@ -4685,9 +4713,11 @@ export async function mount(stageElement, { store, services } = {}) {
       syncUserFromStore();
       const params = new URLSearchParams(window.location.search);
       const isStudioUrl = params.get('tab') === 'estudio';
+      const userJustArrived = state.user?.id && state.user.id !== prevId;
+      const authorJustArrived = !prevAuthor && state.isAuthorActivated && isStudioUrl && !state.activeBook;
       if (
-        (state.user?.id !== prevId && !state.showCreateForm && !state.showAuthorActivationModal) ||
-        (!prevAuthor && state.isAuthorActivated && isStudioUrl && !state.activeBook)
+        (userJustArrived && !state.showCreateForm) ||
+        authorJustArrived
       ) {
         if (isStudioUrl || state.tab === 'estudio') {
           restoreFromUrl();
