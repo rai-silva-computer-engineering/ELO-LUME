@@ -1132,7 +1132,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
             ${
               totalSlides > 0
-                ? `<button data-action="reader-jump" data-index="0" class="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-amber-600 text-white font-semibold text-sm transition">
+                ? `<button data-action="reader-jump" data-index="0" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm transition">
                      Começar leitura →
                    </button>`
                 : ''
@@ -1631,7 +1631,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
           <button data-action="show-overview" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
             state.studioView === 'overview' || state.studioView === 'editBook'
-              ? 'border-amber-500/50 bg-amber-50 text-cyan-100'
+              ? 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'
               : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-200/70'
           }">
             <span>Capa & Arquivo PDF</span>
@@ -1640,7 +1640,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
           <button data-action="show-references" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
             state.studioView === 'references'
-              ? 'border-amber-500/50 bg-amber-50 text-cyan-100'
+              ? 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'
               : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-200/70'
           }">
             <span>Referências Clicáveis</span>
@@ -1667,7 +1667,7 @@ export async function mount(stageElement, { store, services } = {}) {
       if (ch.is_finished && !isSelected) {
         const firstPageId = ch.pages[0]?.id || '';
         return `
-          <div class="rounded-xl border border-emerald-400/25 bg-emerald-950/20 px-3 py-2.5 flex items-center justify-between gap-2">
+          <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 flex items-center justify-between gap-2">
             <div class="min-w-0">
               <span class="text-[11px] font-semibold text-emerald-700">${escapeHtml(sectionBadge(ch))} ✓</span>
               <p class="text-xs font-medium text-slate-900 truncate" title="${escapeHtml(ch.title)}">${escapeHtml(ch.title)}</p>
@@ -1681,7 +1681,7 @@ export async function mount(stageElement, { store, services } = {}) {
       }
 
       return `
-        <div class="rounded-xl border ${isSelected ? 'border-amber-500/50 bg-slate-100' : 'border-slate-200 bg-slate-50'} p-2.5 space-y-2">
+        <div class="rounded-xl border ${isSelected ? 'border-amber-300 bg-amber-50/50' : 'border-slate-200 bg-slate-50'} p-2.5 space-y-2">
           <div class="flex items-center justify-between gap-1.5">
             <div class="min-w-0">
               <span class="text-[11px] font-semibold ${ch.is_finished ? 'text-emerald-700' : 'text-amber-700'}">
@@ -1690,7 +1690,7 @@ export async function mount(stageElement, { store, services } = {}) {
               <p class="text-xs font-medium text-slate-900 truncate" title="${escapeHtml(ch.title)}">${escapeHtml(ch.title)}</p>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <button data-action="rename-chapter" data-chapter-id="${ch.id}" title="Renomear seção" class="p-1 rounded hover:bg-white/10 text-slate-400 hover:text-slate-900 text-xs">✎</button>
+              <button data-action="rename-chapter" data-chapter-id="${ch.id}" title="Renomear seção" class="p-1 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-900 text-xs">✎</button>
               <button data-action="delete-chapter" data-chapter-id="${ch.id}" title="Excluir seção" class="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-600 text-xs">✕</button>
             </div>
           </div>
@@ -1705,8 +1705,8 @@ export async function mount(stageElement, { store, services } = {}) {
                     data-page-id="${pg.id}"
                     class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition ${
                       state.studioView === 'editor' && state.activePageId === pg.id
-                        ? 'bg-cyan-500/25 text-cyan-100 font-medium'
-                        : 'text-slate-600 hover:bg-white/5'
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300 font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100'
                     }"
                   >
                     <span>Página ${pg.page_number}</span>
@@ -1732,7 +1732,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
         <button data-action="show-overview" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
           state.studioView === 'overview' || state.studioView === 'editBook'
-            ? 'border-amber-500/50 bg-amber-50 text-cyan-100'
+            ? 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'
             : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-200/70'
         }">
           <span>Capa / Folha de Rosto</span>
@@ -1750,7 +1750,7 @@ export async function mount(stageElement, { store, services } = {}) {
         ${
           intro
             ? renderSectionFolder(intro)
-            : `<button data-action="create-fixed-section" data-section="introduction" class="w-full text-left px-3 py-2.5 rounded-xl border border-dashed border-amber-300 bg-cyan-500/5 hover:bg-amber-50 text-xs text-amber-800 font-medium transition">
+            : `<button data-action="create-fixed-section" data-section="introduction" class="w-full text-left px-3 py-2.5 rounded-xl border border-dashed border-amber-300 bg-amber-50/50 hover:bg-amber-100/70 text-xs text-amber-800 font-medium transition">
                  + Criar Introdução
                </button>`
         }
@@ -1777,7 +1777,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
         <button data-action="show-references" class="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition ${
           state.studioView === 'references'
-            ? 'border-amber-500/50 bg-amber-50 text-cyan-100'
+            ? 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'
             : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-200/70'
         }">
           <span>Referências / Bibliografia</span>
@@ -2002,8 +2002,8 @@ export async function mount(stageElement, { store, services } = {}) {
     const hasText = state.editorContent.trim().length > 0;
 
     return `
-      <div class="flex flex-col h-full space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+      <div class="flex flex-col h-full flex-1 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
           <div class="flex items-start gap-2.5">
             <button data-action="show-overview" class="mt-0.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold shrink-0 transition">
               ← Voltar à Mesa
@@ -2088,7 +2088,7 @@ export async function mount(stageElement, { store, services } = {}) {
                    id="page-editor-textarea"
                    rows="15"
                    placeholder="Escreva aqui o conteúdo desta página... Aceita Markdown, fórmulas ($E=mc^2$ ou $$...$$) e diagramas (\`\`\`mermaid)."
-                   class="w-full h-full min-h-[360px] bg-white border border-slate-200 rounded-2xl p-4 text-[14.5px] font-mono leading-relaxed text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 resize-y"
+                   class="w-full h-full min-h-[calc(100vh-300px)] bg-white border border-slate-200 rounded-2xl p-4 text-[14.5px] font-mono leading-relaxed text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 resize-y"
                  >${escapeHtml(state.editorContent)}</textarea>`
               : ''
           }
@@ -2096,7 +2096,7 @@ export async function mount(stageElement, { store, services } = {}) {
             state.editorMode !== 'write'
               ? `<div
                    id="page-editor-live-preview"
-                   class="w-full min-h-[360px] max-h-[560px] overflow-y-auto bg-[#FFFDF9] border border-amber-200/80 rounded-2xl p-5 elolume-rich-prose"
+                   class="w-full min-h-[calc(100vh-300px)] max-h-[calc(100vh-280px)] overflow-y-auto bg-[#FFFDF9] border border-amber-200/80 rounded-2xl p-5 elolume-rich-prose"
                  >${renderEditorialHtml(state.editorContent)}</div>`
               : ''
           }
@@ -2252,7 +2252,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
           <div class="flex items-center justify-end gap-2 pt-2">
             <button type="button" data-action="close-terms" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium">Cancelar</button>
-            <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs">Assinar Termos e Publicar</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs">Assinar Termos e Publicar</button>
           </div>
         </form>
       </div>
@@ -2411,15 +2411,16 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function renderActiveStudioBook() {
     const book = state.activeBook;
+    const isEditor = state.studioView === 'editor';
     let rightPanel = '';
-    if (state.studioView === 'editor') rightPanel = renderPageEditorPanel();
+    if (isEditor) rightPanel = renderPageEditorPanel();
     else if (state.studioView === 'references') rightPanel = renderReferencesPanel();
     else if (state.studioView === 'editBook') rightPanel = renderEditBookPanel();
     else rightPanel = renderStudioOverviewPanel();
 
     return `
-      <div class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-4">
+      <div class="${isEditor ? 'space-y-2.5' : 'space-y-4'}">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl ${isEditor ? 'px-4 py-2.5' : 'p-4'} shadow-sm">
           <div class="flex items-center gap-3 min-w-0">
             <button data-action="back-to-my-books" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium shrink-0 transition">
               ← Meus Livros
@@ -2449,7 +2450,7 @@ export async function mount(stageElement, { store, services } = {}) {
             </button>
             ${
               book.status !== 'published'
-                ? `<button data-action="open-publish" class="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition">
+                ? `<button data-action="open-publish" class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition">
                      Publicar Livro
                    </button>`
                 : ''
@@ -2457,12 +2458,18 @@ export async function mount(stageElement, { store, services } = {}) {
           </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          ${renderStudioSidebar()}
-          <section class="lg:col-span-8 rounded-2xl bg-white border border-slate-200 p-5 min-h-[460px]">
-            ${rightPanel}
-          </section>
-        </div>
+        ${
+          isEditor
+            ? `<section class="w-full rounded-2xl bg-white border border-slate-200 p-3.5 sm:p-4 shadow-sm min-h-[calc(100vh-185px)] flex flex-col">
+                 ${rightPanel}
+               </section>`
+            : `<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                 ${renderStudioSidebar()}
+                 <section class="lg:col-span-8 rounded-2xl bg-white border border-slate-200 p-5 shadow-sm min-h-[460px]">
+                   ${rightPanel}
+                 </section>
+               </div>`
+        }
       </div>
       ${renderTermsModal()}
     `;
@@ -2471,8 +2478,14 @@ export async function mount(stageElement, { store, services } = {}) {
   function render() {
     syncBreadcrumb();
     const showHero = !state.readerMode && !state.activeBook;
+    const isFullWidthEditor = Boolean(state.activeBook && !state.readerMode && state.studioView === 'editor');
+    const wrapperCls = isFullWidthEditor
+      ? 'max-w-[1600px] mx-auto px-3 pt-2 pb-4 space-y-2.5'
+      : state.activeBook && !state.readerMode
+      ? 'max-w-7xl mx-auto px-4 pt-2.5 pb-6 space-y-4'
+      : 'max-w-6xl mx-auto px-4 py-6 space-y-6';
     stageElement.innerHTML = `
-      <div class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+      <div class="${wrapperCls}">
         ${
           showHero
             ? `<header class="editorial-hero-banner rounded-2xl overflow-hidden">
