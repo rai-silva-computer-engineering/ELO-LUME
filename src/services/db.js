@@ -437,6 +437,32 @@ export async function removeBookCover(bookId) {
   return updateBook(bookId, { cover_url: null });
 }
 
+export async function uploadBookImage(userId, bookId, file) {
+  const client = ensureClient();
+  if (!file) throw new Error('Nenhuma imagem selecionada.');
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Envie uma imagem válida (JPG, PNG ou WebP).');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('A imagem da página deve ter no máximo 5 MB.');
+  }
+
+  const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${userId}/pages/${bookId}-${Date.now()}.${ext || 'png'}`;
+
+  const { error: uploadError } = await client.storage
+    .from('book-covers')
+    .upload(path, file, { upsert: true, contentType: file.type });
+
+  if (uploadError) throw uploadError;
+
+  const { data: urlData } = client.storage.from('book-covers').getPublicUrl(path);
+  const publicUrl = urlData?.publicUrl;
+
+  if (!publicUrl) throw new Error('Não foi possível gerar o link público da imagem.');
+  return publicUrl;
+}
+
 export async function uploadBookPdf(userId, bookId, file) {
   const client = ensureClient();
   if (!file) throw new Error('Selecione um arquivo PDF.');
@@ -816,6 +842,7 @@ export const db = {
   deleteBook,
   publishBookWithTerms,
   uploadBookCover,
+  uploadBookImage,
   removeBookCover,
   uploadBookPdf,
   listPdfBookmarks,
