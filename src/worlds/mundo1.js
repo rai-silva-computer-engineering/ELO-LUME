@@ -2970,9 +2970,8 @@ export async function mount(stageElement, { store, services } = {}) {
 
     const previewHeaderHtml =
       pg.page_number === 1
-        ? `<div class="text-center pt-4 pb-6">
-             <span class="block text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400 mb-2">${escapeHtml(sectionUpperLabel)}</span>
-             <h1 class="text-2xl sm:text-[28px] font-bold font-serif text-slate-900 tracking-tight leading-snug">${escapeHtml(displaySectionTitle)}</h1>
+        ? `<div class="text-center pb-4">
+             <span class="block text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400/90">${escapeHtml(sectionUpperLabel)}</span>
            </div>`
         : `<div class="flex items-center justify-between gap-4 pb-3 mb-6 border-b border-slate-200/80 text-[11px] uppercase tracking-[0.14em] text-slate-400 font-medium">
              ${
@@ -3007,12 +3006,12 @@ export async function mount(stageElement, { store, services } = {}) {
               title="Editar título do livro"
               class="inline-flex items-center gap-1.5 min-w-0 group text-left px-1.5 py-1 rounded-lg hover:bg-amber-100/60 transition"
             >
-              <span class="text-xs sm:text-sm font-bold text-slate-900 truncate max-w-[160px] sm:max-w-[260px]">${escapeHtml(book.title)}</span>
+              <span class="text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">${escapeHtml(book.title)}</span>
               <span class="text-slate-400 group-hover:text-amber-700 text-xs shrink-0">✎</span>
             </button>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0 min-w-0">
+          <div class="flex-1 flex items-center justify-end gap-2 min-w-0">
             <button
               type="button"
               data-action="rename-chapter"
@@ -3020,7 +3019,7 @@ export async function mount(stageElement, { store, services } = {}) {
               title="Editar título da seção/capítulo"
               class="hidden md:inline-flex items-center gap-1.5 min-w-0 group text-right px-1.5 py-1 rounded-lg hover:bg-amber-100/60 transition"
             >
-              <span class="text-xs sm:text-sm font-medium text-slate-800 truncate max-w-[220px] lg:max-w-[320px]">${escapeHtml(displaySectionTitle)}</span>
+              <span class="text-xs sm:text-[13px] font-medium text-slate-800 whitespace-normal leading-tight">${escapeHtml(displaySectionTitle)}</span>
               <span class="text-slate-400 group-hover:text-amber-700 text-xs shrink-0">✎</span>
             </button>
             <button
@@ -3048,7 +3047,7 @@ export async function mount(stageElement, { store, services } = {}) {
         </header>
 
         <!-- BARRA 2: Ferramentas fina (~40px) -->
-        <div class="h-10 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-2 border-b border-slate-200 bg-white overflow-x-auto">
+        <div class="h-10 shrink-0 px-3 sm:px-4 flex flex-nowrap items-center justify-between gap-2 border-b border-slate-200 bg-white overflow-x-auto">
           <div class="flex items-center gap-1 shrink-0">
             ${compactToolbar
               .map(
@@ -3127,7 +3126,7 @@ export async function mount(stageElement, { store, services } = {}) {
                    style="${state.editorMode === 'split' ? `width:${100 - splitPct}%;` : 'width:100%;'}"
                    class="h-full min-h-0 min-w-0 overflow-y-auto bg-white flex flex-col"
                  >
-                   <div class="w-full flex-1 flex flex-col px-7 sm:px-12 pt-6 pb-8">
+                   <div class="w-full flex-1 flex flex-col px-7 sm:px-12 pt-2.5 pb-8">
                      ${previewHeaderHtml}
                      <div
                        id="page-editor-live-preview"
