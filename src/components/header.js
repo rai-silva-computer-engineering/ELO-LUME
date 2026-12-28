@@ -42,8 +42,8 @@ export function initHeader(container, store) {
   });
 
   function render(state) {
-    const { breadcrumb, currentRoute, profile, user, unreadNotifications } = state;
-    if (currentRoute === '/lumeai') {
+    const { breadcrumb, currentRoute, profile, user, unreadNotifications, hideHeader } = state;
+    if (currentRoute === '/lumeai' || Boolean(hideHeader)) {
       container.classList.add('hidden');
       container.innerHTML = '';
       return;
