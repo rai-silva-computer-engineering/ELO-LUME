@@ -2899,6 +2899,10 @@ export async function mount(stageElement, { store, services } = {}) {
     }
 
     const totalPagesInCh = ch.pages.length;
+    const pageIndex = ch.pages.findIndex((p) => p.id === pg.id);
+    const hasPrev = pageIndex > 0;
+    const hasNext = pageIndex >= 0 && pageIndex < ch.pages.length - 1;
+    const hasText = String(state.editorContent || '').trim().length > 0;
     const pillLabel = `${sectionBadge(ch)} • Pág. ${pg.page_number} de ${totalPagesInCh}`;
     const saveText = state.saving
       ? 'Salvando...'
@@ -2973,10 +2977,10 @@ export async function mount(stageElement, { store, services } = {}) {
           <div class="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              data-action="back-to-my-books"
+              data-action="show-overview"
               class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 text-slate-800 border border-amber-200/80 text-xs font-semibold shrink-0 transition"
             >
-              ← Meus Livros
+              ← Mesa do Autor
             </button>
             <h2 class="text-xs sm:text-sm font-bold text-slate-900 truncate max-w-[200px] sm:max-w-[320px]">
               ${escapeHtml(book.title)}
@@ -3024,18 +3028,6 @@ export async function mount(stageElement, { store, services } = {}) {
 
           <div class="flex items-center gap-2 shrink-0">
             <span id="editor-save-status" class="hidden sm:inline text-xs font-medium ${saveCls} whitespace-nowrap">${saveText}</span>
-            <button
-              type="button"
-              data-action="toggle-chapter-finished"
-              data-chapter-id="${ch.id}"
-              class="hidden md:inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                ch.is_finished
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
-              }"
-            >
-              ${ch.is_finished ? 'Concluído ✓' : `Finalizar ${escapeHtml(sectionBadge(ch))}`}
-            </button>
             ${
               book.status !== 'published'
                 ? `<button
@@ -3113,6 +3105,18 @@ export async function mount(stageElement, { store, services } = {}) {
                    style="${state.editorMode === 'split' ? `width:${splitPct}%;` : 'width:100%;'}"
                    class="h-full min-h-0 min-w-0 flex flex-col bg-white"
                  >
+                   <div class="shrink-0 px-5 pt-3 pb-2 border-b border-slate-100 bg-slate-50/40 flex items-center gap-2">
+                     <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-800 shrink-0">${escapeHtml(sectionBadge(ch))}</span>
+                     <span class="text-slate-300 select-none shrink-0">•</span>
+                     <input
+                       id="editor-chapter-title-input"
+                       type="text"
+                       value="${escapeHtml(ch.title || '')}"
+                       data-chapter-id="${ch.id}"
+                       placeholder="Título da ${escapeHtml(sectionBadge(ch))} (ex.: Quando a Engenharia encontra a Teologia)"
+                       class="flex-1 min-w-0 bg-transparent border-0 text-sm font-semibold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-0"
+                     />
+                   </div>
                    <textarea
                      id="page-editor-textarea"
                      placeholder="Escreva aqui o conteúdo desta página... Aceita Markdown, fórmulas ($E=mc^2$ ou $$...$$) e diagramas (\`\`\`mermaid)."
@@ -3139,14 +3143,80 @@ export async function mount(stageElement, { store, services } = {}) {
                    style="${state.editorMode === 'split' ? `width:${100 - splitPct}%;` : 'width:100%;'}"
                    class="h-full min-h-0 min-w-0 overflow-y-auto bg-white"
                  >
-                   <div
-                     id="page-editor-live-preview"
-                     class="max-w-3xl mx-auto px-6 sm:px-10 py-6 elolume-rich-prose"
-                   >${renderEditorialHtml(state.editorContent)}</div>
+                   <div class="max-w-3xl mx-auto px-6 sm:px-10 pt-5 pb-10">
+                     <div class="flex items-center justify-between gap-4 pb-2.5 mb-5 border-b border-slate-200/90 text-[11px] uppercase tracking-widest text-slate-400 font-medium">
+                       <span class="${pg.page_number % 2 === 0 ? 'text-slate-600 font-semibold' : ''} truncate">${escapeHtml(book.title)}</span>
+                       <span id="editor-preview-running-title" class="${pg.page_number % 2 === 1 ? 'text-slate-600 font-semibold' : ''} truncate text-right">${escapeHtml(ch.title || sectionBadge(ch))}</span>
+                     </div>
+                     ${
+                       pg.page_number === 1
+                         ? `<div class="mb-5">
+                              <span class="block text-[11px] font-bold uppercase tracking-widest text-amber-700 mb-1">${escapeHtml(sectionBadge(ch))}</span>
+                              <h1 id="editor-preview-chapter-heading" class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight leading-tight">${escapeHtml(ch.title || sectionBadge(ch))}</h1>
+                            </div>`
+                         : ''
+                     }
+                     <div
+                       id="page-editor-live-preview"
+                       class="elolume-rich-prose"
+                     >${renderEditorialHtml(state.editorContent)}</div>
+                   </div>
                  </div>`
               : ''
           }
         </div>
+
+        <!-- BARRA 3: Rodapé fino de navegação entre páginas (~44px) -->
+        <footer class="h-11 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-3 border-t border-[#FDE68A] bg-[#FFFDF7] relative z-20">
+          <div class="flex items-center gap-2 min-w-0">
+            ${
+              hasPrev
+                ? `<button type="button" data-action="prev-page" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-amber-200/80 text-slate-800 text-xs font-medium shrink-0 transition">
+                     ← Anterior
+                   </button>`
+                : ''
+            }
+            <span class="text-xs font-semibold text-slate-700 whitespace-nowrap">Pág. ${pg.page_number} de ${totalPagesInCh}</span>
+            <span class="text-slate-300 select-none hidden sm:inline">•</span>
+            <span id="editor-word-count" class="text-xs text-slate-500 hidden sm:inline whitespace-nowrap">${countWords(state.editorContent)} palavras</span>
+            ${
+              ch.pages.length > 1
+                ? `<button type="button" data-action="delete-page" data-page-id="${pg.id}" class="text-[11px] text-rose-500 hover:text-rose-700 ml-1 shrink-0 hidden md:inline">Excluir página</button>`
+                : ''
+            }
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-action="toggle-chapter-finished"
+              data-chapter-id="${ch.id}"
+              class="hidden sm:inline-flex items-center px-3 py-1 rounded-lg text-xs font-medium border transition ${
+                ch.is_finished
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
+              }"
+            >
+              ${ch.is_finished ? 'Concluído ✓' : `Finalizar ${escapeHtml(sectionBadge(ch))}`}
+            </button>
+            <button type="button" data-action="save-page" class="px-3 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium transition">
+              Salvar
+            </button>
+            ${
+              hasNext
+                ? `<button id="btn-next-or-create-page" type="button" data-mode="next" data-action="next-page" class="px-3.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition">
+                     Próxima página →
+                   </button>`
+                : `<button id="btn-next-or-create-page" type="button" data-mode="create" data-action="save-and-create-next-page" ${
+                    hasText ? '' : 'disabled'
+                  } class="px-3.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition ${
+                    hasText ? '' : 'opacity-45 cursor-not-allowed'
+                  }">
+                     Salvar e criar Próxima Página →
+                   </button>`
+            }
+          </div>
+        </footer>
       </div>
       ${renderTermsModal()}
     `;
@@ -4094,6 +4164,17 @@ export async function mount(stageElement, { store, services } = {}) {
         e.target.value = formatCpfMask(e.target.value);
         return;
       }
+      if (e.target.id === 'editor-chapter-title-input') {
+        const val = e.target.value;
+        const ch = getActiveChapter();
+        const fallbackLabel = ch ? sectionBadge(ch) : '';
+        const displayTitle = val.trim() || fallbackLabel;
+        const runEl = stageElement.querySelector('#editor-preview-running-title');
+        const headEl = stageElement.querySelector('#editor-preview-chapter-heading');
+        if (runEl) runEl.textContent = displayTitle;
+        if (headEl) headEl.textContent = displayTitle;
+        return;
+      }
       if (e.target.id === 'page-editor-textarea') {
         state.editorContent = e.target.value;
         state.isDirty = true;
@@ -4150,6 +4231,21 @@ export async function mount(stageElement, { store, services } = {}) {
       }
       if (e.target.id === 'author-modal-cpf') {
         e.target.value = formatCpfMask(e.target.value);
+        return;
+      }
+      if (e.target.id === 'editor-chapter-title-input') {
+        const chapterId = e.target.dataset.chapterId;
+        const newTitle = e.target.value.trim();
+        const ch = state.structure.chapters.find((c) => c.id === chapterId);
+        if (ch && newTitle && newTitle !== ch.title) {
+          try {
+            await db.updateChapter(chapterId, { title: newTitle });
+            ch.title = newTitle;
+            showToast('Título salvo na nuvem.', 'success');
+          } catch (err) {
+            showToast(err.message || 'Erro ao salvar título.', 'error');
+          }
+        }
         return;
       }
       if (e.target.id === 'author-modal-study-status') {
