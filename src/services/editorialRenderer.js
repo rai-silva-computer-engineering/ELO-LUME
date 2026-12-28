@@ -97,25 +97,40 @@ function ensureEditorialStyles() {
     }
     .elolume-rich-prose table {
       width: 100%;
+      table-layout: auto;
       border-collapse: collapse;
-      margin: 1rem 0;
+      margin: 1.1rem 0;
       font-size: 0.9rem;
-      overflow: hidden;
-      border-radius: 0.75rem;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
     }
     .elolume-rich-prose th {
       background: #f8fafc;
       color: #0f172a;
       font-weight: 700;
       text-align: left;
-      padding: 0.55rem 0.75rem;
-      border-bottom: 1px solid #cbd5e1;
+      padding: 0.6rem 0.85rem;
+      border: 1px solid #cbd5e1;
+      vertical-align: middle;
+      word-break: normal;
+      overflow-wrap: normal;
     }
     .elolume-rich-prose td {
-      padding: 0.5rem 0.75rem;
-      border-bottom: 1px solid #e2e8f0;
+      padding: 0.6rem 0.85rem;
+      border: 1px solid #e2e8f0;
       color: #334155;
+      vertical-align: middle;
+      word-break: normal;
+      overflow-wrap: break-word;
+    }
+    .elolume-rich-prose th:first-child,
+    .elolume-rich-prose td:first-child {
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    .elolume-rich-prose th:nth-child(2),
+    .elolume-rich-prose td:nth-child(2) {
+      min-width: 7.5rem;
     }
     .elolume-rich-prose hr {
       border: 0;
@@ -231,6 +246,21 @@ export function renderEditorialHtml(rawText) {
   const rawHtml = marked.parse(work);
   let safeHtml = DOMPurify.sanitize(rawHtml, {
     USE_PROFILES: { html: true },
+    FORBID_ATTR: ['class', 'id', 'style'],
+    FORBID_TAGS: [
+      'button',
+      'input',
+      'textarea',
+      'select',
+      'option',
+      'form',
+      'label',
+      'iframe',
+      'script',
+      'style',
+      'object',
+      'embed',
+    ],
   });
 
   // 5. Reinserir fórmulas em bloco via KaTeX
