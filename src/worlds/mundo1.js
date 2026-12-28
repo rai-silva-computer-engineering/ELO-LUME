@@ -275,6 +275,9 @@ export async function mount(stageElement, { store, services } = {}) {
     activePageId: null,
     editorContent: '',
     editorMode: 'split', // 'write' | 'split' | 'preview'
+    editorFullscreen: false,
+    editorSplitPct: 50,
+    editorChapterMenuOpen: false,
     isDirty: false,
     saving: false,
     showTermsModal: false,
@@ -545,6 +548,33 @@ export async function mount(stageElement, { store, services } = {}) {
     }
   }
 
+  function applySidebarVisibility(hidden) {
+    if (typeof document === 'undefined') return;
+    const sidebar = document.getElementById('app-sidebar');
+    if (!sidebar) return;
+    if (hidden) sidebar.classList.add('hidden');
+    else sidebar.classList.remove('hidden');
+  }
+
+  function exitBrowserFullscreenIfActive() {
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  function syncEditorChrome(isFullEditor) {
+    const shouldHideHeader = Boolean(isFullEditor);
+    if (store?.setState && Boolean(store.getState?.()?.hideHeader) !== shouldHideHeader) {
+      store.setState({ hideHeader: shouldHideHeader });
+    }
+    const shouldHideSidebar = Boolean(isFullEditor && state.editorFullscreen);
+    applySidebarVisibility(shouldHideSidebar);
+    if (!shouldHideSidebar && state.editorFullscreen) {
+      state.editorFullscreen = false;
+      exitBrowserFullscreenIfActive();
+    }
+  }
+
   function markAuthorActivated() {
     if (!state.user) return;
     state.isAuthorActivated = Boolean(state.profile?.is_author);
@@ -665,13 +695,13 @@ export async function mount(stageElement, { store, services } = {}) {
     if (badge) {
       if (state.saving) {
         badge.textContent = 'Salvando...';
-        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+        badge.className = 'text-xs font-medium text-amber-700 whitespace-nowrap';
       } else if (state.isDirty) {
         badge.textContent = 'Alterações não salvas';
-        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+        badge.className = 'text-xs font-medium text-amber-700 whitespace-nowrap';
       } else {
         badge.textContent = 'Salvo na nuvem ✓';
-        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        badge.className = 'text-xs font-medium text-emerald-700 whitespace-nowrap';
       }
     }
 
@@ -2409,6 +2439,269 @@ export async function mount(stageElement, { store, services } = {}) {
     `;
   }
 
+  function renderFullscreenEditor() {
+    const book = state.activeBook;
+    const ch = getActiveChapter();
+    const pg = getActivePage();
+    if (!ch || !pg) {
+      state.studioView = 'overview';
+      return renderActiveStudioBook();
+    }
+
+    const totalPagesInCh = ch.pages.length;
+    const pillLabel = `${sectionBadge(ch)} • Pág. ${pg.page_number} de ${totalPagesInCh}`;
+    const saveText = state.saving
+      ? 'Salvando...'
+      : state.isDirty
+      ? 'Alterações não salvas'
+      : 'Salvo na nuvem ✓';
+    const saveCls =
+      state.saving || state.isDirty ? 'text-amber-700' : 'text-emerald-700';
+
+    const compactToolbar = [
+      { key: 'formula_block', label: 'Σ Fórmula' },
+      { key: 'formula_inline', label: '$x$ Inline' },
+      { key: 'diagram', label: '◆ Diagrama' },
+      { key: 'table', label: '⊞ Tabela' },
+      { key: 'code', label: '</> Código' },
+      { key: 'quote', label: '" Citação' },
+      { key: 'heading', label: 'H2' },
+      { key: 'bold', label: 'B' },
+    ];
+
+    const menuChaptersHtml = (state.structure?.chapters || [])
+      .map((item) => {
+        const pagesBtns = (item.pages || [])
+          .map(
+            (p) => `
+              <button
+                type="button"
+                data-action="editor-menu-select-page"
+                data-chapter-id="${item.id}"
+                data-page-id="${p.id}"
+                class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition ${
+                  item.id === ch.id && p.id === pg.id
+                    ? 'bg-amber-100 text-amber-900 font-semibold'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }"
+              >
+                <span>Página ${p.page_number}</span>
+                <span class="text-[10px] text-slate-400">${countWords(p.content)} pal.</span>
+              </button>
+            `
+          )
+          .join('');
+        return `
+          <div class="border-b border-slate-100 last:border-b-0 pb-2 mb-2 last:pb-0 last:mb-0">
+            <div class="px-2 pb-1 flex items-center justify-between gap-2">
+              <span class="text-[11px] font-bold text-slate-800 truncate">${escapeHtml(sectionBadge(item))} — ${escapeHtml(item.title)}</span>
+              ${item.is_finished ? '<span class="text-[10px] text-emerald-700 font-semibold shrink-0">✓</span>' : ''}
+            </div>
+            <div class="space-y-0.5 pl-1">${pagesBtns}</div>
+            <button
+              type="button"
+              data-action="editor-menu-add-page"
+              data-chapter-id="${item.id}"
+              class="mt-1 px-2.5 py-1 text-[11px] font-medium text-amber-700 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition"
+            >
+              + Nova página neste capítulo
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
+    const splitPct = Math.min(75, Math.max(25, Number(state.editorSplitPct) || 50));
+    const outerCls = state.editorFullscreen
+      ? 'fixed inset-0 z-50 bg-white flex flex-col w-screen h-screen overflow-hidden'
+      : 'flex flex-col w-full h-screen bg-white overflow-hidden';
+
+    return `
+      <div id="elolume-fullscreen-editor" class="${outerCls}">
+        <!-- BARRA 1: Topo fino pergaminho (~48px) -->
+        <header class="h-12 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-3 border-b border-[#FDE68A] bg-[#FFFDF7] relative z-30">
+          <div class="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              data-action="back-to-my-books"
+              class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 text-slate-800 border border-amber-200/80 text-xs font-semibold shrink-0 transition"
+            >
+              ← Meus Livros
+            </button>
+            <h2 class="text-xs sm:text-sm font-bold text-slate-900 truncate max-w-[200px] sm:max-w-[320px]">
+              ${escapeHtml(book.title)}
+            </h2>
+            <span class="text-slate-300 select-none shrink-0">›</span>
+
+            <div class="relative shrink-0">
+              <button
+                type="button"
+                data-action="toggle-editor-chapter-menu"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FEF3C7] hover:bg-amber-200/80 border border-amber-300/80 text-amber-900 text-xs font-semibold transition"
+              >
+                <span>${escapeHtml(pillLabel)}</span>
+                <span class="text-[10px]">▾</span>
+              </button>
+
+              ${
+                state.editorChapterMenuOpen
+                  ? `<div class="absolute left-0 top-full mt-1.5 w-72 max-h-[65vh] overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl p-3 z-50 space-y-2">
+                       <div class="flex items-center justify-between pb-1.5 border-b border-slate-100">
+                         <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Capítulos e Páginas</span>
+                         <button type="button" data-action="close-editor-chapter-menu" class="text-xs text-slate-400 hover:text-slate-700 px-1">✕</button>
+                       </div>
+                       <div>${menuChaptersHtml}</div>
+                       <form id="form-editor-quick-chapter" class="pt-2 border-t border-slate-100 flex gap-1.5">
+                         <input
+                           name="chapter_title"
+                           placeholder="Novo capítulo..."
+                           class="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-amber-500"
+                         />
+                         <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 transition">+ Cap.</button>
+                       </form>
+                       <button
+                         type="button"
+                         data-action="show-overview"
+                         class="w-full py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium transition"
+                       >
+                         Abrir Mesa do Autor (capa e referências)
+                       </button>
+                     </div>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <span id="editor-save-status" class="hidden sm:inline text-xs font-medium ${saveCls} whitespace-nowrap">${saveText}</span>
+            <button
+              type="button"
+              data-action="toggle-chapter-finished"
+              data-chapter-id="${ch.id}"
+              class="hidden md:inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                ch.is_finished
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
+              }"
+            >
+              ${ch.is_finished ? 'Concluído ✓' : `Finalizar ${escapeHtml(sectionBadge(ch))}`}
+            </button>
+            ${
+              book.status !== 'published'
+                ? `<button
+                     type="button"
+                     data-action="open-publish"
+                     class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition shadow-sm"
+                   >
+                     Publicar Livro
+                   </button>`
+                : ''
+            }
+            <button
+              type="button"
+              data-action="toggle-editor-fullscreen"
+              title="${state.editorFullscreen ? 'Sair da tela cheia (Esc)' : 'Tela cheia'}"
+              aria-label="${state.editorFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}"
+              class="w-8 h-8 rounded-lg bg-white hover:bg-amber-50 text-slate-700 border border-slate-200 flex items-center justify-center text-sm transition"
+            >
+              ${state.editorFullscreen ? '✕' : '⛶'}
+            </button>
+          </div>
+        </header>
+
+        <!-- BARRA 2: Ferramentas fina (~40px) -->
+        <div class="h-10 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-2 border-b border-slate-200 bg-white overflow-x-auto">
+          <div class="flex items-center gap-1 shrink-0">
+            ${compactToolbar
+              .map(
+                (t) => `
+                  <button
+                    type="button"
+                    data-action="insert-snippet"
+                    data-snippet="${t.key}"
+                    class="px-2 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition whitespace-nowrap"
+                  >
+                    ${escapeHtml(t.label)}
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+
+          <div class="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 border border-slate-200/70 shrink-0">
+            ${[
+              { id: 'write', label: 'Escrever' },
+              { id: 'split', label: 'Dividido' },
+              { id: 'preview', label: 'Visualizar' },
+            ]
+              .map(
+                (m) => `
+                  <button
+                    type="button"
+                    data-action="set-editor-mode"
+                    data-mode="${m.id}"
+                    class="px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                      state.editorMode === m.id
+                        ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }"
+                  >
+                    ${m.label}
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <!-- ÁREA DIVIDIDA 50% / 50% (100% altura restante, rolagem independente) -->
+        <div id="editor-split-container" class="flex-1 min-h-0 flex w-full overflow-hidden">
+          ${
+            state.editorMode !== 'preview'
+              ? `<div
+                   id="editor-pane-left"
+                   style="${state.editorMode === 'split' ? `width:${splitPct}%;` : 'width:100%;'}"
+                   class="h-full min-h-0 min-w-0 flex flex-col bg-white"
+                 >
+                   <textarea
+                     id="page-editor-textarea"
+                     placeholder="Escreva aqui o conteúdo desta página... Aceita Markdown, fórmulas ($E=mc^2$ ou $$...$$) e diagramas (\`\`\`mermaid)."
+                     class="w-full h-full flex-1 resize-none border-0 bg-white px-5 py-4 text-[14.5px] font-mono leading-relaxed text-slate-900 placeholder-slate-400 focus:outline-none overflow-y-auto"
+                   >${escapeHtml(state.editorContent)}</textarea>
+                 </div>`
+              : ''
+          }
+
+          ${
+            state.editorMode === 'split'
+              ? `<div
+                   id="editor-split-divider"
+                   title="Arraste para redimensionar"
+                   class="w-1.5 shrink-0 bg-slate-200/90 hover:bg-amber-400 active:bg-amber-500 cursor-col-resize relative transition-colors select-none"
+                 ></div>`
+              : ''
+          }
+
+          ${
+            state.editorMode !== 'write'
+              ? `<div
+                   id="editor-pane-right"
+                   style="${state.editorMode === 'split' ? `width:${100 - splitPct}%;` : 'width:100%;'}"
+                   class="h-full min-h-0 min-w-0 overflow-y-auto bg-white"
+                 >
+                   <div
+                     id="page-editor-live-preview"
+                     class="max-w-3xl mx-auto px-6 sm:px-10 py-6 elolume-rich-prose"
+                   >${renderEditorialHtml(state.editorContent)}</div>
+                 </div>`
+              : ''
+          }
+        </div>
+      </div>
+      ${renderTermsModal()}
+    `;
+  }
+
   function renderActiveStudioBook() {
     const book = state.activeBook;
     const isEditor = state.studioView === 'editor';
@@ -2477,11 +2770,17 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function render() {
     syncBreadcrumb();
+    const isFullEditor = Boolean(state.activeBook && !state.readerMode && state.studioView === 'editor');
+    syncEditorChrome(isFullEditor);
+
+    if (isFullEditor) {
+      stageElement.innerHTML = renderFullscreenEditor();
+      hydrateEditorialDiagrams(stageElement).catch(() => {});
+      return;
+    }
+
     const showHero = !state.readerMode && !state.activeBook;
-    const isFullWidthEditor = Boolean(state.activeBook && !state.readerMode && state.studioView === 'editor');
-    const wrapperCls = isFullWidthEditor
-      ? 'max-w-[1600px] mx-auto px-3 pt-2 pb-4 space-y-2.5'
-      : state.activeBook && !state.readerMode
+    const wrapperCls = state.activeBook && !state.readerMode
       ? 'max-w-7xl mx-auto px-4 pt-2.5 pb-6 space-y-4'
       : 'max-w-6xl mx-auto px-4 py-6 space-y-6';
     stageElement.innerHTML = `
@@ -2614,6 +2913,58 @@ export async function mount(stageElement, { store, services } = {}) {
         state.createSourceType = 'studio';
         state.showCreateForm = true;
         render();
+        return;
+      }
+
+      if (action === 'toggle-editor-fullscreen') {
+        state.editorFullscreen = !state.editorFullscreen;
+        if (state.editorFullscreen) {
+          applySidebarVisibility(true);
+          if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
+        } else {
+          applySidebarVisibility(false);
+          exitBrowserFullscreenIfActive();
+        }
+        render();
+        return;
+      }
+
+      if (action === 'toggle-editor-chapter-menu') {
+        state.editorChapterMenuOpen = !state.editorChapterMenuOpen;
+        render();
+        return;
+      }
+
+      if (action === 'close-editor-chapter-menu') {
+        state.editorChapterMenuOpen = false;
+        render();
+        return;
+      }
+
+      if (action === 'editor-menu-select-page') {
+        state.editorChapterMenuOpen = false;
+        await openPageInEditor(btn.dataset.chapterId, btn.dataset.pageId);
+        return;
+      }
+
+      if (action === 'editor-menu-add-page') {
+        state.editorChapterMenuOpen = false;
+        const chId = btn.dataset.chapterId;
+        const targetCh = state.structure.chapters.find((c) => c.id === chId);
+        if (!targetCh) return;
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        try {
+          const nextNum = (targetCh.pages?.length || 0) + 1;
+          const newPg = await db.createPage({ chapterId: chId, pageNumber: nextNum, content: '' });
+          await refreshActiveStructure();
+          await openPageInEditor(chId, newPg.id);
+          showToast(`Página ${nextNum} criada.`, 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao criar página.', 'error');
+        }
         return;
       }
 
@@ -2877,6 +3228,13 @@ export async function mount(stageElement, { store, services } = {}) {
       }
 
       if (action === 'back-to-my-books') {
+        state.editorChapterMenuOpen = false;
+        if (state.editorFullscreen) {
+          state.editorFullscreen = false;
+          applySidebarVisibility(false);
+          exitBrowserFullscreenIfActive();
+        }
+        if (store?.setState) store.setState({ hideHeader: false });
         const saved = await saveCurrentPageIfNeeded(true);
         if (!saved) return;
         state.activeBook = null;
@@ -3552,6 +3910,30 @@ export async function mount(stageElement, { store, services } = {}) {
         return;
       }
 
+      if (e.target.id === 'form-editor-quick-chapter' && state.activeBook) {
+        const fd = new FormData(e.target);
+        const title = String(fd.get('chapter_title') || '').trim();
+        if (!title) return;
+        const saved = await saveCurrentPageIfNeeded(true);
+        if (!saved) return;
+        const regularCount = state.structure.chapters.filter(
+          (c) => c.section_type === 'chapter' && c.chapter_number >= 1 && c.chapter_number < 9999
+        ).length;
+        try {
+          const { ch, pg } = await createSectionWithFirstPage({
+            sectionType: 'chapter',
+            title,
+            chapterNumber: regularCount + 1,
+          });
+          state.editorChapterMenuOpen = false;
+          await openPageInEditor(ch.id, pg.id);
+          showToast(`Capítulo "${title}" criado.`, 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao criar capítulo.', 'error');
+        }
+        return;
+      }
+
       if (e.target.id === 'form-publish-terms' && state.activeBook) {
         try {
           state.activeBook = await db.publishBookWithTerms(state.activeBook.id, {
@@ -3607,8 +3989,86 @@ export async function mount(stageElement, { store, services } = {}) {
   syncUserFromStore();
   await restoreFromUrl();
 
+  // Arrastar divisória central entre Editor e Pré-visualização
+  stageElement.addEventListener(
+    'pointerdown',
+    (e) => {
+      const divider = e.target.closest('#editor-split-divider');
+      if (!divider) return;
+      const containerEl = stageElement.querySelector('#editor-split-container');
+      const leftPane = stageElement.querySelector('#editor-pane-left');
+      const rightPane = stageElement.querySelector('#editor-pane-right');
+      if (!containerEl || !leftPane || !rightPane) return;
+
+      e.preventDefault();
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'col-resize';
+
+      const onMove = (ev) => {
+        const rect = containerEl.getBoundingClientRect();
+        if (!rect.width) return;
+        const rawPct = ((ev.clientX - rect.left) / rect.width) * 100;
+        const clamped = Math.min(75, Math.max(25, rawPct));
+        state.editorSplitPct = clamped;
+        leftPane.style.width = `${clamped}%`;
+        rightPane.style.width = `${100 - clamped}%`;
+      };
+
+      const onUp = () => {
+        document.body.style.userSelect = '';
+        document.body.style.cursor = '';
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    { signal }
+  );
+
+  // Tecla Esc fecha menu de capítulos ou sai do modo Tela Cheia
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape') return;
+      if (state.editorChapterMenuOpen) {
+        state.editorChapterMenuOpen = false;
+        render();
+        return;
+      }
+      if (state.editorFullscreen) {
+        state.editorFullscreen = false;
+        applySidebarVisibility(false);
+        exitBrowserFullscreenIfActive();
+        render();
+      }
+    },
+    { signal }
+  );
+
+  document.addEventListener(
+    'fullscreenchange',
+    () => {
+      if (!document.fullscreenElement && state.editorFullscreen) {
+        state.editorFullscreen = false;
+        applySidebarVisibility(false);
+        if (state.studioView === 'editor') render();
+      }
+    },
+    { signal }
+  );
+
   return () => {
     controller.abort();
     if (typeof unsubscribe === 'function') unsubscribe();
+    // Garante restauração completa do cabeçalho e menu lateral ao sair do módulo editorial
+    state.editorFullscreen = false;
+    state.editorChapterMenuOpen = false;
+    applySidebarVisibility(false);
+    exitBrowserFullscreenIfActive();
+    if (store?.setState) {
+      store.setState({ hideHeader: false });
+    }
   };
 }
