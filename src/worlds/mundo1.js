@@ -2960,6 +2960,7 @@ export async function mount(stageElement, { store, services } = {}) {
       { key: 'formula_inline', label: 'x Inline' },
       { key: 'diagram', label: '◆ Diagrama' },
       { key: 'table', label: '⊞ Tabela' },
+      { key: 'image', label: '🖼 Imagem' },
       { key: 'code', label: '</> Código' },
       { key: 'quote', label: '" Citação' },
       { key: 'heading', label: 'H2' },
@@ -3114,6 +3115,7 @@ export async function mount(stageElement, { store, services } = {}) {
                    style="${state.editorMode === 'split' ? `width:${splitPct}%;` : 'width:100%;'}"
                    class="h-full min-h-0 min-w-0 flex flex-col bg-[#FCFCFB]"
                  >
+                   <input id="input-editor-image-upload" type="file" accept="image/*" class="hidden" />
                    <textarea
                      id="page-editor-textarea"
                      placeholder="Escreva aqui o texto desta página... (aceita Markdown, fórmulas $E=mc^2$ ou $$...$$ e diagramas)"
@@ -3522,6 +3524,12 @@ export async function mount(stageElement, { store, services } = {}) {
           state.editorMode = mode;
           render();
         }
+        return;
+      }
+
+      if (action === 'insert-snippet' && btn.dataset.snippet === 'image') {
+        const imgInput = stageElement.querySelector('#input-editor-image-upload');
+        if (imgInput) imgInput.click();
         return;
       }
 
@@ -4304,6 +4312,51 @@ export async function mount(stageElement, { store, services } = {}) {
         render();
         return;
       }
+      if (e.target.id === 'input-editor-image-upload' && state.activeBook && state.user) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const captionRaw = window.prompt(
+          'Legenda da imagem (opcional — ex.: Figura 1.1: Detalhe do circuito):',
+          ''
+        );
+        if (captionRaw === null) {
+          e.target.value = '';
+          return;
+        }
+        try {
+          showToast('Enviando imagem para a página...', 'info');
+          const url = await db.uploadBookImage(state.user.id, state.activeBook.id, file);
+          const safeAlt = (captionRaw || '').replace(/[\]\[\r\n]/g, ' ').trim();
+          const snippet = `\n\n![${safeAlt}](${url})\n\n`;
+          const ta = stageElement.querySelector('#page-editor-textarea');
+          if (ta) {
+            const start = ta.selectionStart ?? ta.value.length;
+            const end = ta.selectionEnd ?? ta.value.length;
+            ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(end);
+            state.editorContent = ta.value;
+            state.isDirty = true;
+            const previewEl = stageElement.querySelector('#page-editor-live-preview');
+            if (previewEl) {
+              previewEl.innerHTML = renderEditorialHtml(state.editorContent);
+              hydrateEditorialDiagrams(previewEl).catch(() => {});
+            }
+            const nextPos = start + snippet.length;
+            ta.focus();
+            ta.setSelectionRange(nextPos, nextPos);
+          } else {
+            state.editorContent = (state.editorContent || '') + snippet;
+            state.isDirty = true;
+            render();
+          }
+          await saveCurrentPageIfNeeded(true);
+          showToast('Imagem inserida na página!', 'success');
+        } catch (err) {
+          showToast(err.message || 'Erro ao enviar imagem.', 'error');
+        }
+        e.target.value = '';
+        return;
+      }
+
       if (e.target.id === 'input-cover-upload' && state.activeBook && state.user) {
         const file = e.target.files?.[0];
         if (!file) return;
