@@ -2906,6 +2906,18 @@ export async function mount(stageElement, { store, services } = {}) {
       return renderActiveStudioBook();
     }
 
+    const allOrderedChapters = state.structure?.chapters || [];
+    const globalPageMap = new Map();
+    let globalCounter = 0;
+    for (const item of allOrderedChapters) {
+      for (const p of (item.pages || [])) {
+        globalCounter += 1;
+        globalPageMap.set(p.id, globalCounter);
+      }
+    }
+    const totalBookPages = Math.max(globalCounter, 1);
+    const globalPageNumber = globalPageMap.get(pg.id) || pg.page_number;
+
     const totalPagesInCh = ch.pages.length;
     const pageIndex = ch.pages.findIndex((p) => p.id === pg.id);
     const hasPrev = pageIndex > 0;
@@ -2956,7 +2968,7 @@ export async function mount(stageElement, { store, services } = {}) {
                 : 'text-slate-700 hover:bg-slate-100'
             }"
           >
-            <span>Página ${p.page_number}</span>
+            <span>Página ${globalPageMap.get(p.id) || p.page_number}</span>
             <span class="text-[10px] text-slate-400">${countWords(p.content)} pal.</span>
           </button>
         `
@@ -3123,7 +3135,7 @@ export async function mount(stageElement, { store, services } = {}) {
                        class="flex-1 elolume-rich-prose font-serif text-[15.5px] leading-[1.8] text-slate-800"
                      >${renderEditorialHtml(state.editorContent)}</div>
                      <div class="pt-8 mt-auto text-center text-xs text-slate-400 select-none">
-                       ${pg.page_number}
+                       ${globalPageNumber}
                      </div>
                    </div>
                  </div>`
@@ -3140,7 +3152,7 @@ export async function mount(stageElement, { store, services } = {}) {
                 data-action="toggle-editor-page-menu"
                 class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-amber-100/70 text-xs font-semibold text-slate-800 transition whitespace-nowrap"
               >
-                <span>Pág. ${pg.page_number} de ${totalPagesInCh}</span>
+                <span>Pág. ${globalPageNumber} de ${totalBookPages}</span>
                 <span class="text-[10px] text-slate-500">▾</span>
               </button>
               ${
