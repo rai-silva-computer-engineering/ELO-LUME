@@ -415,6 +415,18 @@ export async function mount(stageElement, { store, services } = {}) {
           await loadBiblioteca();
           return;
         }
+        if (!checkAuthorActivated() && typeof db?.getProfile === 'function') {
+          try {
+            const freshProfile = await db.getProfile(state.user.id);
+            if (freshProfile) {
+              state.profile = freshProfile;
+              if (store?.setState) store.setState({ profile: freshProfile });
+              state.isAuthorActivated = Boolean(freshProfile.is_author);
+            }
+          } catch {
+            // Se falhar rede momentaneamente, cai no fluxo normal abaixo
+          }
+        }
         if (!checkAuthorActivated()) {
           state.tab = 'biblioteca';
           state.activeBook = null;
@@ -4616,10 +4628,15 @@ export async function mount(stageElement, { store, services } = {}) {
   if (typeof store?.subscribe === 'function') {
     unsubscribe = store.subscribe(() => {
       const prevId = state.user?.id;
+      const prevAuthor = Boolean(state.isAuthorActivated);
       syncUserFromStore();
-      if (state.user?.id !== prevId && !state.showCreateForm && !state.showAuthorActivationModal) {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('tab') === 'estudio' || state.tab === 'estudio') {
+      const params = new URLSearchParams(window.location.search);
+      const isStudioUrl = params.get('tab') === 'estudio';
+      if (
+        (state.user?.id !== prevId && !state.showCreateForm && !state.showAuthorActivationModal) ||
+        (!prevAuthor && state.isAuthorActivated && isStudioUrl && !state.activeBook)
+      ) {
+        if (isStudioUrl || state.tab === 'estudio') {
           restoreFromUrl();
         }
       }
