@@ -1,4 +1,9 @@
 import * as dbModule from '../services/db.js';
+import {
+  renderEditorialHtml,
+  hydrateEditorialDiagrams,
+  EDITORIAL_SNIPPETS,
+} from '../services/editorialRenderer.js';
 
 const FREE_CATEGORIES = [
   'Literatura / Ficção',
@@ -269,6 +274,7 @@ export async function mount(stageElement, { store, services } = {}) {
     activeChapterId: null,
     activePageId: null,
     editorContent: '',
+    editorMode: 'split', // 'write' | 'split' | 'preview'
     isDirty: false,
     saving: false,
     showTermsModal: false,
@@ -1173,8 +1179,8 @@ export async function mount(stageElement, { store, services } = {}) {
               </div>
               <span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">Página ${item.page.page_number}</span>
             </div>
-            <div class="text-slate-900 leading-relaxed whitespace-pre-wrap text-[15px] min-h-[260px]">${escapeHtml(
-              item.page.content || '(Página sem conteúdo)'
+            <div class="elolume-rich-prose min-h-[260px]">${renderEditorialHtml(
+              item.page.content || ''
             )}</div>
           </div>
         `;
@@ -2029,12 +2035,72 @@ export async function mount(stageElement, { store, services } = {}) {
           </div>
         </div>
 
-        <textarea
-          id="page-editor-textarea"
-          rows="14"
-          placeholder="Escreva aqui o conteúdo desta página..."
-          class="w-full flex-1 bg-white/45 border border-slate-200 rounded-2xl p-4 text-[15px] leading-relaxed text-slate-900 placeholder-slate-500 focus:outline-none focus:border-amber-500 resize-y"
-        >${escapeHtml(state.editorContent)}</textarea>
+        <!-- Barra de ferramentas editoriais (Fórmulas, Diagramas Mermaid e Markdown) -->
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${Object.entries(EDITORIAL_SNIPPETS)
+              .map(
+                ([key, item]) => `
+                  <button
+                    type="button"
+                    data-action="insert-snippet"
+                    data-snippet="${key}"
+                    title="Inserir ${escapeHtml(item.label)}"
+                    class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 hover:border-amber-300 transition"
+                  >
+                    ${escapeHtml(item.label)}
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+
+          <div class="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/70">
+            ${[
+              { id: 'write', label: 'Escrever' },
+              { id: 'split', label: 'Dividido' },
+              { id: 'preview', label: 'Visualizar' },
+            ]
+              .map(
+                (m) => `
+                  <button
+                    type="button"
+                    data-action="set-editor-mode"
+                    data-mode="${m.id}"
+                    class="px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                      state.editorMode === m.id
+                        ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }"
+                  >
+                    ${m.label}
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="${state.editorMode === 'split' ? 'grid grid-cols-1 lg:grid-cols-2 gap-4' : 'block'} flex-1">
+          ${
+            state.editorMode !== 'preview'
+              ? `<textarea
+                   id="page-editor-textarea"
+                   rows="15"
+                   placeholder="Escreva aqui o conteúdo desta página... Aceita Markdown, fórmulas ($E=mc^2$ ou $$...$$) e diagramas (\`\`\`mermaid)."
+                   class="w-full h-full min-h-[360px] bg-white border border-slate-200 rounded-2xl p-4 text-[14.5px] font-mono leading-relaxed text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 resize-y"
+                 >${escapeHtml(state.editorContent)}</textarea>`
+              : ''
+          }
+          ${
+            state.editorMode !== 'write'
+              ? `<div
+                   id="page-editor-live-preview"
+                   class="w-full min-h-[360px] max-h-[560px] overflow-y-auto bg-[#FFFDF9] border border-amber-200/80 rounded-2xl p-5 elolume-rich-prose"
+                 >${renderEditorialHtml(state.editorContent)}</div>`
+              : ''
+          }
+        </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
           <div class="flex items-center gap-2">
@@ -2459,6 +2525,7 @@ export async function mount(stageElement, { store, services } = {}) {
       ${renderCreateBookForm()}
       ${renderAuthorActivationModal()}
     `;
+    hydrateEditorialDiagrams(stageElement).catch(() => {});
   }
 
   /* ===========================
@@ -2534,6 +2601,49 @@ export async function mount(stageElement, { store, services } = {}) {
         state.createSourceType = 'studio';
         state.showCreateForm = true;
         render();
+        return;
+      }
+
+      if (action === 'set-editor-mode') {
+        const mode = btn.dataset.mode;
+        if (['write', 'split', 'preview'].includes(mode)) {
+          state.editorMode = mode;
+          render();
+        }
+        return;
+      }
+
+      if (action === 'insert-snippet') {
+        const key = btn.dataset.snippet;
+        const item = EDITORIAL_SNIPPETS[key];
+        if (!item) return;
+        if (state.editorMode === 'preview') {
+          state.editorMode = 'split';
+          render();
+        }
+        const ta = stageElement.querySelector('#page-editor-textarea');
+        if (ta) {
+          const start = ta.selectionStart ?? ta.value.length;
+          const end = ta.selectionEnd ?? ta.value.length;
+          const before = ta.value.slice(0, start);
+          const after = ta.value.slice(end);
+          ta.value = before + item.snippet + after;
+          state.editorContent = ta.value;
+          state.isDirty = true;
+          updateSaveIndicator();
+          const newPos = start + item.snippet.length;
+          ta.focus();
+          ta.setSelectionRange(newPos, newPos);
+          const previewEl = stageElement.querySelector('#page-editor-live-preview');
+          if (previewEl) {
+            previewEl.innerHTML = renderEditorialHtml(ta.value);
+            hydrateEditorialDiagrams(previewEl).catch(() => {});
+          }
+        } else {
+          state.editorContent = (state.editorContent || '') + item.snippet;
+          state.isDirty = true;
+          render();
+        }
         return;
       }
 
@@ -3133,6 +3243,17 @@ export async function mount(stageElement, { store, services } = {}) {
       const field = e.target?.dataset?.draftField;
       if (field && state.createDraft) {
         state.createDraft[field] = e.target.type === 'checkbox' ? Boolean(e.target.checked) : e.target.value;
+        return;
+      }
+      if (e.target?.id === 'page-editor-textarea') {
+        const previewEl = stageElement.querySelector('#page-editor-live-preview');
+        if (previewEl) {
+          clearTimeout(stageElement._previewTimer);
+          stageElement._previewTimer = setTimeout(() => {
+            previewEl.innerHTML = renderEditorialHtml(e.target.value);
+            hydrateEditorialDiagrams(previewEl).catch(() => {});
+          }, 220);
+        }
       }
     },
     { signal }
