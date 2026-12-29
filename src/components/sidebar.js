@@ -1,7 +1,6 @@
 import { navigate } from '../core/router.js';
 import { escapeText } from '../core/sanitize.js';
 import { openAuthModal } from './authModal.js';
-import { showToast } from './toast.js';
 import { VISUAL_ASSETS } from '../assets/visualAssets.js';
 
 const ICONS = {
@@ -34,6 +33,32 @@ const SECONDARY_ITEMS = [
   { id: 'sobre', label: 'Sobre a EloLume', icon: ICONS.sobre, route: '/sobre' },
 ];
 
+const LEGACY_SIDEBAR_CLASSES = [
+  'md:static',
+  'lg:static',
+  'xl:static',
+  'md:translate-x-0',
+  'lg:translate-x-0',
+  'xl:translate-x-0',
+  'md:block',
+  'lg:block',
+  'md:flex',
+  'lg:flex',
+  'static',
+  'relative',
+  'is-drawer-open',
+  'is-mobile-open',
+];
+
+const LEGACY_MAIN_OFFSET_CLASSES = [
+  'ml-64',
+  'md:ml-64',
+  'lg:ml-64',
+  'pl-64',
+  'md:pl-64',
+  'lg:pl-64',
+];
+
 function getInitials(name) {
   const parts = String(name || 'EL').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'EL';
@@ -44,16 +69,41 @@ function getInitials(name) {
 export function initSidebar(container, store) {
   if (!container) return;
 
+  // Garante remoção de qualquer classe legada que travava a sidebar aberta no desktop
+  container.classList.remove(...LEGACY_SIDEBAR_CLASSES);
+  container.setAttribute('aria-hidden', 'true');
+
+  ['app-main', 'elolume-app', 'world-stage'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove(...LEGACY_MAIN_OFFSET_CLASSES);
+  });
+
+  function ensureBackdrop() {
+    let backdrop = document.getElementById('sidebar-backdrop');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'sidebar-backdrop';
+      backdrop.className = 'fixed inset-0 z-[55] bg-slate-900/35 backdrop-blur-[2px] hidden transition-opacity';
+      document.body.appendChild(backdrop);
+    }
+    return backdrop;
+  }
+
   let activeInfoModal = null;
 
   function openDrawer() {
+    const backdrop = ensureBackdrop();
+    container.classList.remove('hidden');
     container.classList.add('is-drawer-open');
-    document.getElementById('sidebar-backdrop')?.classList.remove('hidden');
+    container.setAttribute('aria-hidden', 'false');
+    backdrop.classList.remove('hidden');
   }
 
   function closeDrawer() {
+    const backdrop = document.getElementById('sidebar-backdrop');
     container.classList.remove('is-drawer-open', 'is-mobile-open');
-    document.getElementById('sidebar-backdrop')?.classList.add('hidden');
+    container.setAttribute('aria-hidden', 'true');
+    if (backdrop) backdrop.classList.add('hidden');
   }
 
   function toggleDrawer() {
@@ -61,13 +111,58 @@ export function initSidebar(container, store) {
     else openDrawer();
   }
 
+  // Inicia sempre fechada em mobile e desktop
+  closeDrawer();
+
   window.addEventListener('elolume:toggle-drawer', toggleDrawer);
   window.addEventListener('elolume:toggle-mobile-sidebar', toggleDrawer);
   window.addEventListener('elolume:close-drawer', closeDrawer);
-  document.getElementById('sidebar-backdrop')?.addEventListener('click', closeDrawer);
+
+  ensureBackdrop().addEventListener('click', closeDrawer);
+
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && container.classList.contains('is-drawer-open')) {
       closeDrawer();
+    }
+  });
+
+  // Delegação única no container da gaveta: ✕, links, modais e perfil nunca perdem o listener
+  container.addEventListener('click', (e) => {
+    const closeBtn = e.target.closest('#drawer-close-btn, [data-close-drawer]');
+    if (closeBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeDrawer();
+      return;
+    }
+
+    const routeBtn = e.target.closest('[data-drawer-route]');
+    if (routeBtn) {
+      e.preventDefault();
+      const target = routeBtn.getAttribute('data-drawer-route');
+      closeDrawer();
+      if (target) navigate(target);
+      return;
+    }
+
+    const modalBtn = e.target.closest('[data-drawer-modal]');
+    if (modalBtn) {
+      e.preventDefault();
+      const modal = modalBtn.getAttribute('data-drawer-modal');
+      if (modal) openInfoModal(modal);
+      return;
+    }
+
+    const profileBtn = e.target.closest('#drawer-profile-btn');
+    if (profileBtn) {
+      e.preventDefault();
+      closeDrawer();
+      const currentUser = store?.getState?.()?.user;
+      if (!currentUser) {
+        openAuthModal('login');
+      } else {
+        navigate('/perfil');
+      }
     }
   });
 
@@ -150,8 +245,9 @@ export function initSidebar(container, store) {
           <button
             type="button"
             id="drawer-close-btn"
+            data-close-drawer
             aria-label="Fechar menu"
-            class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center text-sm transition"
+            class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center text-sm transition cursor-pointer"
           >✕</button>
         </div>
 
@@ -226,32 +322,6 @@ export function initSidebar(container, store) {
         </div>
       </div>
     `;
-
-    container.querySelector('#drawer-close-btn')?.addEventListener('click', closeDrawer);
-
-    container.querySelectorAll('[data-drawer-route]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.getAttribute('data-drawer-route');
-        closeDrawer();
-        if (target) navigate(target);
-      });
-    });
-
-    container.querySelectorAll('[data-drawer-modal]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const modal = btn.getAttribute('data-drawer-modal');
-        if (modal) openInfoModal(modal);
-      });
-    });
-
-    container.querySelector('#drawer-profile-btn')?.addEventListener('click', () => {
-      closeDrawer();
-      if (!user) {
-        openAuthModal('login');
-      } else {
-        navigate('/perfil');
-      }
-    });
   }
 
   store.subscribe(render);
