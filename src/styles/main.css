@@ -20,25 +20,74 @@
   }
 }
 
-/* Gaveta Retrátil Global (☰) — Desktop + Mobile */
-#app-sidebar.is-drawer-open,
-#app-sidebar.is-mobile-open {
-  transform: translateX(0);
+/* =========================================================
+   Gaveta Retrátil Global (☰) — Desktop + Mobile
+   Sempre oculta fora da tela até receber .is-drawer-open
+   ========================================================= */
+#app-sidebar {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  height: 100dvh !important;
+  width: 276px;
+  max-width: 85vw;
+  z-index: 60 !important;
+  transform: translateX(-100%) !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s ease !important;
+  visibility: hidden;
+  pointer-events: none;
 }
 
-/* Trava de altura exata (100dvh) para a Mesa do Autor (Editor) */
-body.elolume-editor-lock {
-  overflow: hidden;
-  height: 100dvh;
+#app-sidebar.is-drawer-open {
+  transform: translateX(0) !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
 }
 
+#sidebar-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 55 !important;
+}
+
+/* =========================================================
+   Trava de altura exata (100dvh) para a Mesa do Autor (Editor)
+   Impede rolagem da página inteira e mantém rodapé sempre visível
+   ========================================================= */
+html.elolume-editor-lock,
+body.elolume-editor-lock,
+html.elolume-editor-lock #elolume-app,
+body.elolume-editor-lock #elolume-app,
+html.elolume-editor-lock #app-shell,
+body.elolume-editor-lock #app-shell,
+html.elolume-editor-lock #app-main,
+body.elolume-editor-lock #app-main,
+html.elolume-editor-lock #app-content,
+body.elolume-editor-lock #app-content,
+html.elolume-editor-lock #world-stage,
+body.elolume-editor-lock #world-stage,
 #world-stage.is-editor-stage {
-  height: 100dvh;
-  max-height: 100dvh;
-  overflow: hidden;
-  padding: 0 !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
   margin: 0 !important;
+  padding: 0 !important;
   max-width: none !important;
+}
+
+html.elolume-editor-lock #app-header,
+body.elolume-editor-lock #app-header {
+  display: none !important;
+}
+
+#elolume-fullscreen-editor {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
 }
 
 /* Banner Hero do Universo — fiel ao conceito EloLume */
