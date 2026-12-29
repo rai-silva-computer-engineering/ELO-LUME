@@ -628,6 +628,7 @@ export async function mount(stageElement, { store, services } = {}) {
       store.setState({ hideHeader: shouldHideHeader });
     }
     if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('elolume-editor-lock', Boolean(isFullEditor));
       document.body.classList.toggle('elolume-editor-lock', Boolean(isFullEditor));
     }
     if (stageElement) {
@@ -1055,7 +1056,7 @@ export async function mount(stageElement, { store, services } = {}) {
         const catLabel = String(book.category || 'Editorial').toUpperCase();
         return `
           <article class="rounded-2xl bg-white border border-slate-200 p-3.5 flex flex-col gap-2.5 shadow-sm hover:border-amber-300 hover:shadow-md transition group">
-            <div data-action="read-published" data-book-id="${book.id}" class="cursor-pointer">
+            <div data-action="read-published" data-book-id="${book.id}" class="cursor-pointer w-full max-w-[172px] mx-auto">
               ${renderBookCoverHtml(book, authorName, true)}
             </div>
             <div class="space-y-1 min-w-0">
@@ -1098,7 +1099,7 @@ export async function mount(stageElement, { store, services } = {}) {
       .map(
         (book) => `
           <article class="rounded-2xl bg-white border border-slate-200 p-3.5 flex flex-col gap-2.5 shadow-sm hover:border-amber-300 hover:shadow-md transition group">
-            <div data-action="read-showcase" data-book-id="${book.id}" class="cursor-pointer">
+            <div data-action="read-showcase" data-book-id="${book.id}" class="cursor-pointer w-full max-w-[172px] mx-auto">
               ${renderBookCoverHtml(book, book.author.full_name, true)}
             </div>
             <div class="space-y-1 min-w-0">
@@ -3067,8 +3068,8 @@ export async function mount(stageElement, { store, services } = {}) {
 
     const splitPct = Math.min(75, Math.max(25, Number(state.editorSplitPct) || 50));
     const outerCls = state.editorFullscreen
-      ? 'fixed inset-0 z-50 bg-white flex flex-col w-screen h-[100dvh] overflow-hidden'
-      : 'flex flex-col w-full h-[100dvh] max-h-[100dvh] bg-white overflow-hidden';
+      ? 'fixed inset-0 z-50 bg-white flex flex-col w-screen h-[100dvh] max-h-[100dvh] min-h-0 overflow-hidden'
+      : 'flex flex-col w-full h-full max-h-[100dvh] min-h-0 bg-white overflow-hidden';
 
     const previewHeaderHtml = `
       <div class="text-center pb-4">
@@ -5146,6 +5147,7 @@ export async function mount(stageElement, { store, services } = {}) {
     state.studioBooksMenuOpen = false;
     state.studioActionsMenuOpen = false;
     if (typeof document !== 'undefined') {
+      document.documentElement.classList.remove('elolume-editor-lock');
       document.body.classList.remove('elolume-editor-lock');
     }
     if (stageElement) {
