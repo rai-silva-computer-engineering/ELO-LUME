@@ -11,29 +11,25 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#F4F7FB] text-[#0F172A] antialiased selection:bg-blue-100 selection:text-blue-900">
-    <div id="elolume-app" class="min-h-screen flex bg-[#F4F7FB]">
+  <body class="bg-[#F4F7FB] text-[#0F172A] antialiased selection:bg-amber-100 selection:text-amber-900">
+    <div id="elolume-app" class="min-h-screen w-full flex flex-col bg-[#F4F7FB]">
+      <!-- Backdrop da Gaveta Retrátil (Desktop + Mobile) -->
       <div
         id="sidebar-backdrop"
-        class="fixed inset-0 z-30 bg-slate-900/30 backdrop-blur-[2px] hidden lg:hidden transition-opacity"
+        class="fixed inset-0 z-[55] bg-slate-900/35 backdrop-blur-[2px] hidden transition-opacity"
       ></div>
 
-      <aside
-        id="app-sidebar"
-        class="fixed lg:sticky top-0 left-0 z-40 h-screen lg:h-[calc(100vh-24px)] lg:m-3 w-[252px] shrink-0 -translate-x-full lg:translate-x-0 transition-all duration-300 ease-out"
-      ></aside>
+      <!-- Menu Lateral Retrátil (Gaveta sobreposta ☰ — inicia sempre oculta em mobile e desktop) -->
+      <aside id="app-sidebar" aria-hidden="true"></aside>
 
-      <div class="flex-1 min-w-0 flex flex-col min-h-screen">
-        <header
-          id="app-header"
-          class="sticky top-0 z-20 bg-[#F4F7FB]/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 h-16 flex items-center justify-between gap-4"
-        ></header>
+      <!-- Barra Global Horizontal Única -->
+      <header
+        id="app-header"
+        class="sticky top-0 z-30 w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 h-14 flex items-center justify-between gap-3"
+      ></header>
 
-        <main
-          id="world-stage"
-          class="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-8 py-6"
-        ></main>
-      </div>
+      <!-- Palco Principal (100% largura disponível) -->
+      <main id="world-stage" class="flex-1 w-full min-w-0"></main>
     </div>
 
     <script type="module" src="/src/main.js"></script>
