@@ -17,21 +17,23 @@ import { mount as mountEducacao } from './worlds/mundo3.js';
 import { mount as mountSocial } from './worlds/mundo4.js';
 import { mount as mountVideos } from './worlds/mundo5.js';
 import { mount as mountSobre } from './worlds/sobre.js';
+import { mount as mountPerfil } from './worlds/perfil.js';
 
 const routes = {
   '/': { path: '/', breadcrumb: 'Universo › Dashboard', mount: mountUniverso },
   '/lumeai': { path: '/lumeai', breadcrumb: 'LumeAI', mount: mountLumeAI },
-  '/editorial': { path: '/editorial', breadcrumb: 'Mundo Editorial › Biblioteca', mount: mountEditorial },
+  '/editorial': { path: '/editorial', breadcrumb: 'Universo › Editorial › Biblioteca Viva', mount: mountEditorial },
   '/tecnologia': { path: '/tecnologia', breadcrumb: 'Mundo Tecnologia', mount: mountTecnologia },
   '/educacao': { path: '/educacao', breadcrumb: 'Mundo Educação', mount: mountEducacao },
   '/social': { path: '/social', breadcrumb: 'Mundo Social', mount: mountSocial },
   '/videos': { path: '/videos', breadcrumb: 'Mundo Vídeos', mount: mountVideos },
-  '/sobre': { path: '/sobre', breadcrumb: 'Universo / Sobre a EloLume', mount: mountSobre },
+  '/sobre': { path: '/sobre', breadcrumb: 'Universo › Sobre a EloLume', mount: mountSobre },
+  '/perfil': { path: '/perfil', breadcrumb: 'Meu Perfil', mount: mountPerfil },
 };
 
 async function syncUserSession(session) {
   if (!session?.user) {
-    store.setState({ user: null });
+    store.setState({ user: null, profile: null });
     return;
   }
 
