@@ -297,6 +297,7 @@ export async function mount(stageElement, { store, services } = {}) {
     studioFilter: 'all', // 'all' | 'published' | 'drafts'
     studioBooksMenuOpen: false,
     studioActionsMenuOpen: false,
+    expandedChapterId: null,
     activeAuthorsCount: null,
   };
 
@@ -2246,10 +2247,23 @@ export async function mount(stageElement, { store, services } = {}) {
       },
     ];
 
+    const globalPageIndexMap = new Map();
+    let globalPageSeq = 0;
+    for (const sec of chapters) {
+      for (const p of (sec.pages || [])) {
+        globalPageSeq += 1;
+        globalPageIndexMap.set(p.id, globalPageSeq);
+      }
+    }
+
     const renderChapterCard = (ch) => {
-      const chWords = (ch.pages || []).reduce((acc, p) => acc + countWords(p.content), 0);
-      const firstPageId = ch.pages?.[0]?.id || '';
-      const lastPageId = ch.pages?.[ch.pages.length - 1]?.id || firstPageId;
+      const chPages = ch.pages || [];
+      const chWords = chPages.reduce((acc, p) => acc + countWords(p.content), 0);
+      const firstPageId = chPages[0]?.id || '';
+      const lastPageId = chPages[chPages.length - 1]?.id || firstPageId;
+      // Capítulo finalizado abre na 1ª página (revisão); capítulo em edição abre na última (continuar escrevendo)
+      const targetPageId = ch.is_finished ? firstPageId : lastPageId;
+      const isExpanded = state.expandedChapterId === ch.id;
       const isIntro = ch.section_type === 'introduction' || ch.chapter_number === 0;
       const isSpecial = isIntro || ch.section_type === 'preface' || ch.section_type === 'dedication' || ch.section_type === 'conclusion';
       const prefix = isIntro
@@ -2265,11 +2279,56 @@ export async function mount(stageElement, { store, services } = {}) {
       const statusPill = ch.is_finished
         ? `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Finalizado ✓</span>`
         : `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Em edição</span>`;
-      const pageCountLabel = ch.pages.length === 1 ? '1 página' : `${ch.pages.length} páginas`;
+      const pageCountLabel = chPages.length === 1 ? '1 página' : `${chPages.length} páginas`;
       const statusWord = ch.is_finished ? 'Concluído' : 'Em andamento';
 
+      const pagesFolderHtml = isExpanded
+        ? `<div class="rounded-xl bg-[#FFFDF7] border border-amber-200/80 p-2 space-y-1 max-h-56 overflow-y-auto">
+             ${
+               chPages.length > 0
+                 ? chPages
+                     .map((p, idx) => {
+                       const pWords = countWords(p.content);
+                       const gNum = globalPageIndexMap.get(p.id) || idx + 1;
+                       const snippet = String(p.content || '')
+                         .replace(/[#>*_`~\[\]()!]/g, ' ')
+                         .replace(/\s+/g, ' ')
+                         .trim()
+                         .slice(0, 48);
+                       return `
+                         <button
+                           type="button"
+                           data-action="select-page"
+                           data-chapter-id="${ch.id}"
+                           data-page-id="${p.id}"
+                           class="w-full text-left px-2.5 py-2 rounded-lg hover:bg-amber-100/70 bg-white/80 border border-amber-100/90 flex items-center justify-between gap-2 transition group"
+                         >
+                           <div class="min-w-0 flex-1">
+                             <div class="flex items-center gap-1.5">
+                               <span class="text-xs font-bold text-slate-800 group-hover:text-amber-900">Pág. ${idx + 1}</span>
+                               <span class="text-[10px] text-slate-400">(livro p. ${gNum})</span>
+                             </div>
+                             ${
+                               snippet
+                                 ? `<p class="text-[11px] text-slate-500 truncate mt-0.5">${escapeHtml(snippet)}</p>`
+                                 : `<p class="text-[11px] text-slate-400 italic mt-0.5">Página em branco</p>`
+                             }
+                           </div>
+                           <div class="flex items-center gap-1.5 shrink-0">
+                             <span class="text-[10px] text-slate-400">${formatPtNumber(pWords)} pal.</span>
+                             <span class="text-xs text-amber-700 font-semibold">→</span>
+                           </div>
+                         </button>
+                       `;
+                     })
+                     .join('')
+                 : `<p class="text-xs text-slate-400 text-center py-2">Nenhuma página criada ainda.</p>`
+             }
+           </div>`
+        : '';
+
       return `
-        <article class="rounded-2xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-4 shadow-sm hover:border-amber-300 transition">
+        <article class="rounded-2xl bg-white border ${isExpanded ? 'border-amber-300 ring-1 ring-amber-200/70' : 'border-slate-200'} p-4 flex flex-col justify-between gap-3.5 shadow-sm hover:border-amber-300 transition">
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-2">
               ${statusPill}
@@ -2285,12 +2344,29 @@ export async function mount(stageElement, { store, services } = {}) {
             <h4 class="text-[15px] font-bold text-slate-900 leading-snug line-clamp-2" title="${escapeHtml(cardTitle)}">
               ${escapeHtml(cardTitle)}
             </h4>
-            <p class="text-xs text-slate-500">
-              ${pageCountLabel} • ${formatPtNumber(chWords)} ${chWords === 1 ? 'palavra' : 'palavras'} • ${statusWord}
-            </p>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <p class="text-xs text-slate-500">
+                ${pageCountLabel} • ${formatPtNumber(chWords)} ${chWords === 1 ? 'palavra' : 'palavras'} • ${statusWord}
+              </p>
+              <button
+                type="button"
+                data-action="toggle-chapter-pages"
+                data-chapter-id="${ch.id}"
+                class="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-lg transition ${
+                  isExpanded
+                    ? 'bg-amber-100 text-amber-900'
+                    : 'bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-800'
+                }"
+              >
+                <span>${isExpanded ? '📂 Ocultar páginas ▴' : `📁 Ver páginas (${chPages.length}) ▾`}</span>
+              </button>
+            </div>
           </div>
+
+          ${pagesFolderHtml}
+
           <div class="pt-3 border-t border-slate-100 flex items-center gap-2 flex-wrap">
-            <button data-action="select-page" data-chapter-id="${ch.id}" data-page-id="${lastPageId}" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-800 text-xs font-semibold transition">
+            <button data-action="select-page" data-chapter-id="${ch.id}" data-page-id="${targetPageId}" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-800 text-xs font-semibold transition">
               <span>✎</span>
               <span>Abrir no Editor</span>
             </button>
@@ -2340,7 +2416,7 @@ export async function mount(stageElement, { store, services } = {}) {
                </button>
              </div>
            </div>`
-        : `<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        : `<div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
              ${missingIntroCard}
              ${orderedSections.map(renderChapterCard).join('')}
            </div>`;
@@ -3695,6 +3771,13 @@ export async function mount(stageElement, { store, services } = {}) {
 
       if (action === 'studio-notifications') {
         showToast('Nenhuma notificação pendente no momento.', 'info');
+        return;
+      }
+
+      if (action === 'toggle-chapter-pages') {
+        const chId = btn.dataset.chapterId;
+        state.expandedChapterId = state.expandedChapterId === chId ? null : chId;
+        render();
         return;
       }
 
