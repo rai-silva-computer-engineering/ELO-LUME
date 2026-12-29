@@ -2249,7 +2249,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
     const globalPageIndexMap = new Map();
     let globalPageSeq = 0;
-    for (const sec of chapters) {
+    for (const sec of orderedSections) {
       for (const p of (sec.pages || [])) {
         globalPageSeq += 1;
         globalPageIndexMap.set(p.id, globalPageSeq);
@@ -2305,8 +2305,7 @@ export async function mount(stageElement, { store, services } = {}) {
                          >
                            <div class="min-w-0 flex-1">
                              <div class="flex items-center gap-1.5">
-                               <span class="text-xs font-bold text-slate-800 group-hover:text-amber-900">Pág. ${idx + 1}</span>
-                               <span class="text-[10px] text-slate-400">(livro p. ${gNum})</span>
+                               <span class="text-xs font-bold text-slate-800 group-hover:text-amber-900">Página ${gNum}</span>
                              </div>
                              ${
                                snippet
