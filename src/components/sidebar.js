@@ -221,11 +221,17 @@ export function initSidebar(container, store) {
     const { currentRoute, profile, user } = state;
     const displayName =
       profile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Visitante';
+    const isVerifiedAuthor = Boolean(
+      profile?.author_verified || profile?.author_verification_status === 'verified'
+    );
+    const isAdminUser = Boolean(profile?.is_admin);
     const roleLabel = !user
       ? 'Entrar na EloLume'
       : profile?.is_author
-      ? profile?.author_verified
+      ? isVerifiedAuthor
         ? 'Autor Verificado'
+        : profile?.author_verification_status === 'rejected'
+        ? 'Autor • Ajuste pendente'
         : 'Autor • Em análise'
       : 'Leitor EloLume';
     const avatarUrl = profile?.avatar_url || '';
@@ -279,6 +285,27 @@ export function initSidebar(container, store) {
               </button>
             `;
           }).join('')}
+
+          ${
+            isAdminUser
+              ? `
+                <div class="my-3 border-t border-slate-100"></div>
+                <div class="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-amber-700">Administração</div>
+                <button
+                  type="button"
+                  data-drawer-route="/admin"
+                  class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                    currentRoute && currentRoute.startsWith('/admin')
+                      ? 'bg-[#FEF6E4] text-amber-950 font-semibold border border-[#FDE68A]'
+                      : 'text-amber-900 hover:bg-amber-50'
+                  }"
+                >
+                  <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z"/></svg>
+                  <span class="truncate">Painel de Revisão</span>
+                </button>
+              `
+              : ''
+          }
 
           <div class="my-3 border-t border-slate-100"></div>
 
