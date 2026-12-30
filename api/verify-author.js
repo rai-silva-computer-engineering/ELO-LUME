@@ -46,14 +46,22 @@ async function verifySupabaseJwt(token) {
   return resp.json();
 }
 
+function buildServiceHeaders(serviceKey, extra = {}) {
+  const key = String(serviceKey || '').trim();
+  if (key.startsWith('sb_secret_')) {
+    return { apikey: key, ...extra };
+  }
+  return {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    ...extra,
+  };
+}
+
 async function fetchProfileAsService(supabaseUrl, serviceRoleKey, userId) {
   const url = `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*`;
   const resp = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${serviceRoleKey}`,
-      apikey: serviceRoleKey,
-      Accept: 'application/json',
-    },
+    headers: buildServiceHeaders(serviceRoleKey, { Accept: 'application/json' }),
   });
   if (!resp.ok) {
     throw new Error(`Falha ao ler perfil no Supabase (HTTP ${resp.status}).`);
@@ -66,12 +74,10 @@ async function updateProfileAsService(supabaseUrl, serviceRoleKey, userId, patch
   const url = `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`;
   const resp = await fetch(url, {
     method: 'PATCH',
-    headers: {
-      Authorization: `Bearer ${serviceRoleKey}`,
-      apikey: serviceRoleKey,
+    headers: buildServiceHeaders(serviceRoleKey, {
       'Content-Type': 'application/json',
       Prefer: 'return=representation',
-    },
+    }),
     body: JSON.stringify(patch),
   });
   if (!resp.ok) {
@@ -105,10 +111,7 @@ function detectMimeType(filePath, headerContentType) {
 async function downloadAuthorDocument(supabaseUrl, serviceRoleKey, filePath) {
   const url = `${supabaseUrl}/storage/v1/object/author-documents/${encodeStoragePath(filePath)}`;
   const resp = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${serviceRoleKey}`,
-      apikey: serviceRoleKey,
-    },
+    headers: buildServiceHeaders(serviceRoleKey),
   });
   if (!resp.ok) {
     throw new Error(`Não foi possível baixar o comprovante do Storage (HTTP ${resp.status}).`);
@@ -357,7 +360,7 @@ export default async function handler(req, res) {
     }
 
     const supabaseUrl = process.env.VITE_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const serviceRoleKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
     const geminiApiKey = process.env.GEMINI_API_KEY;
 
     if (!supabaseUrl || !serviceRoleKey || !geminiApiKey) {
