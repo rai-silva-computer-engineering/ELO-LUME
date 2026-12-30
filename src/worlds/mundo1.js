@@ -298,6 +298,7 @@ export async function mount(stageElement, { store, services } = {}) {
     studioBooksMenuOpen: false,
     studioActionsMenuOpen: false,
     expandedChapterId: null,
+    coverLightboxBook: null,
     activeAuthorsCount: null,
   };
 
@@ -1057,8 +1058,23 @@ export async function mount(stageElement, { store, services } = {}) {
         const catLabel = String(book.category || 'Editorial').toUpperCase();
         return `
           <article class="rounded-2xl bg-white border border-slate-200 p-3.5 flex flex-col gap-2.5 shadow-sm hover:border-amber-300 hover:shadow-md transition group">
-            <div data-action="read-published" data-book-id="${book.id}" class="cursor-pointer w-full max-w-[172px] mx-auto">
-              ${renderBookCoverHtml(book, authorName, true)}
+            <div class="relative w-full max-w-[172px] mx-auto group/cover">
+              <div data-action="read-published" data-book-id="${book.id}" class="cursor-pointer">
+                ${renderBookCoverHtml(book, authorName, true)}
+              </div>
+              <button
+                type="button"
+                data-action="open-cover-lightbox"
+                data-book-id="${book.id}"
+                data-book-source="published"
+                title="Ampliar capa em tela cheia"
+                aria-label="Ampliar capa em tela cheia"
+                class="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-slate-900/75 hover:bg-slate-900 text-white backdrop-blur-sm flex items-center justify-center opacity-0 group-hover/cover:opacity-100 focus:opacity-100 transition shadow-md"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                </svg>
+              </button>
             </div>
             <div class="space-y-1 min-w-0">
               <span class="block text-[10px] font-bold tracking-wider uppercase text-amber-700 truncate">${escapeHtml(catLabel)}</span>
@@ -1100,8 +1116,23 @@ export async function mount(stageElement, { store, services } = {}) {
       .map(
         (book) => `
           <article class="rounded-2xl bg-white border border-slate-200 p-3.5 flex flex-col gap-2.5 shadow-sm hover:border-amber-300 hover:shadow-md transition group">
-            <div data-action="read-showcase" data-book-id="${book.id}" class="cursor-pointer w-full max-w-[172px] mx-auto">
-              ${renderBookCoverHtml(book, book.author.full_name, true)}
+            <div class="relative w-full max-w-[172px] mx-auto group/cover">
+              <div data-action="read-showcase" data-book-id="${book.id}" class="cursor-pointer">
+                ${renderBookCoverHtml(book, book.author.full_name, true)}
+              </div>
+              <button
+                type="button"
+                data-action="open-cover-lightbox"
+                data-book-id="${book.id}"
+                data-book-source="showcase"
+                title="Ampliar capa em tela cheia"
+                aria-label="Ampliar capa em tela cheia"
+                class="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-slate-900/75 hover:bg-slate-900 text-white backdrop-blur-sm flex items-center justify-center opacity-0 group-hover/cover:opacity-100 focus:opacity-100 transition shadow-md"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                </svg>
+              </button>
             </div>
             <div class="space-y-1 min-w-0">
               <span class="block text-[10px] font-bold tracking-wider uppercase text-amber-700 truncate">${escapeHtml(book.category)}</span>
@@ -1351,7 +1382,23 @@ export async function mount(stageElement, { store, services } = {}) {
       bodyHtml = `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
           <div class="md:col-span-5 space-y-3">
-            ${renderBookCoverHtml(book, authorName, false)}
+            <div
+              role="button"
+              tabindex="0"
+              data-action="open-cover-lightbox"
+              data-book-id="${book.id}"
+              data-book-source="reader"
+              title="Clique para ampliar a capa em tela cheia"
+              class="relative cursor-zoom-in group/cover"
+            >
+              ${renderBookCoverHtml(book, authorName, false)}
+              <span class="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/75 text-white text-[11px] font-medium backdrop-blur-sm opacity-0 group-hover/cover:opacity-100 transition shadow-md">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                </svg>
+                <span>Ampliar</span>
+              </span>
+            </div>
             <div class="flex flex-wrap gap-2">${renderSealBadge(book)}</div>
             ${
               book.author_course || book.author_institution
@@ -2482,7 +2529,23 @@ export async function mount(stageElement, { store, services } = {}) {
         <section class="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 shadow-sm">
           <div class="flex flex-col md:flex-row gap-6 items-center md:items-start">
             <div class="w-[144px] sm:w-[156px] shrink-0 space-y-2.5">
-              ${renderBookCoverHtml(book, getAuthorDisplayName(book), false, { showFormatBadge: false })}
+              <div
+                role="button"
+                tabindex="0"
+                data-action="open-cover-lightbox"
+                data-book-id="${book.id}"
+                data-book-source="studio"
+                title="Clique para ampliar a capa em tela cheia"
+                class="relative cursor-zoom-in group/cover"
+              >
+                ${renderBookCoverHtml(book, getAuthorDisplayName(book), false, { showFormatBadge: false })}
+                <span class="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900/75 text-white text-[10px] font-medium backdrop-blur-sm opacity-0 group-hover/cover:opacity-100 transition shadow-md">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                  </svg>
+                  <span>Ampliar</span>
+                </span>
+              </div>
               <button data-action="open-cover-modal" class="w-full py-1.5 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium shadow-sm transition flex items-center justify-center gap-1.5">
                 <span>✎</span>
                 <span>Alterar capa</span>
@@ -3623,6 +3686,53 @@ export async function mount(stageElement, { store, services } = {}) {
     `;
   }
 
+  function renderCoverLightboxModal() {
+    const item = state.coverLightboxBook;
+    if (!item) return '';
+    const authorName = item.author?.full_name || getAuthorDisplayName(item);
+    const hasCustomCover = Boolean(item.cover_url);
+    return `
+      <div
+        id="elolume-cover-lightbox"
+        data-action="close-cover-lightbox"
+        class="fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-8"
+      >
+        <button
+          type="button"
+          data-action="close-cover-lightbox"
+          aria-label="Fechar capa em tela cheia"
+          title="Fechar (Esc)"
+          class="fixed top-4 right-4 sm:top-6 sm:right-6 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/20 flex items-center justify-center text-base font-semibold transition z-10"
+        >
+          ✕
+        </button>
+
+        <div
+          data-action="noop-lightbox-inner"
+          class="flex flex-col items-center gap-4 max-w-full max-h-full"
+        >
+          ${
+            hasCustomCover
+              ? `<img
+                   src="${escapeHtml(item.cover_url)}"
+                   alt="Capa de ${escapeHtml(item.title)}"
+                   class="max-h-[80dvh] max-w-[90vw] w-auto h-auto object-contain rounded-2xl shadow-2xl border border-white/15 select-none"
+                 />`
+              : `<div class="w-[min(78vw,380px)] shadow-2xl rounded-2xl overflow-hidden">
+                   ${renderBookCoverHtml(item, authorName, false, { showFormatBadge: false })}
+                 </div>`
+          }
+          <div class="text-center max-w-xl px-4">
+            <h3 class="text-sm sm:text-base font-bold text-white leading-snug">${escapeHtml(item.title)}</h3>
+            <p class="text-xs text-slate-300 mt-0.5">
+              ${escapeHtml(authorName)}${item.category ? ` • ${escapeHtml(item.category)}` : ''}
+            </p>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderActiveStudioBook() {
     const isEditor = state.studioView === 'editor';
     let bodyPanel = '';
@@ -3648,6 +3758,7 @@ export async function mount(stageElement, { store, services } = {}) {
       ${renderCreateBookForm()}
       ${renderTermsModal()}
       ${renderAuthorActivationModal()}
+      ${renderCoverLightboxModal()}
     `;
   }
 
@@ -3705,6 +3816,7 @@ export async function mount(stageElement, { store, services } = {}) {
       </div>
       ${renderCreateBookForm()}
       ${renderAuthorActivationModal()}
+      ${renderCoverLightboxModal()}
     `;
     hydrateEditorialDiagrams(stageElement).catch(() => {});
   }
@@ -3777,6 +3889,45 @@ export async function mount(stageElement, { store, services } = {}) {
         const chId = btn.dataset.chapterId;
         state.expandedChapterId = state.expandedChapterId === chId ? null : chId;
         render();
+        return;
+      }
+
+      if (action === 'open-cover-lightbox') {
+        e.stopPropagation();
+        const bookId = btn.dataset.bookId;
+        const source = btn.dataset.bookSource;
+        let targetBook = null;
+        if (source === 'studio') {
+          targetBook = state.activeBook;
+        } else if (source === 'reader') {
+          targetBook = state.readerMode?.book || null;
+        } else if (source === 'showcase') {
+          targetBook = SHOWCASE_BOOKS.find((b) => b.id === bookId) || null;
+        } else {
+          targetBook =
+            state.publishedBooks.find((b) => b.id === bookId) ||
+            state.myBooks.find((b) => b.id === bookId) ||
+            SHOWCASE_BOOKS.find((b) => b.id === bookId) ||
+            state.activeBook ||
+            null;
+        }
+        if (targetBook) {
+          state.coverLightboxBook = targetBook;
+          render();
+        }
+        return;
+      }
+
+      if (action === 'close-cover-lightbox') {
+        if (state.coverLightboxBook) {
+          state.coverLightboxBook = null;
+          render();
+        }
+        return;
+      }
+
+      if (action === 'noop-lightbox-inner') {
+        e.stopPropagation();
         return;
       }
 
@@ -5186,6 +5337,11 @@ export async function mount(stageElement, { store, services } = {}) {
     'keydown',
     (e) => {
       if (e.key !== 'Escape') return;
+      if (state.coverLightboxBook) {
+        state.coverLightboxBook = null;
+        render();
+        return;
+      }
       if (state.studioBooksMenuOpen || state.studioActionsMenuOpen) {
         state.studioBooksMenuOpen = false;
         state.studioActionsMenuOpen = false;
