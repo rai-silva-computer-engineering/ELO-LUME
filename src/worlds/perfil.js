@@ -51,6 +51,23 @@ function saveLocalCover(userId, url) {
   } catch {}
 }
 
+function readLocalBio(userId) {
+  if (!userId) return '';
+  try {
+    return localStorage.getItem(`elolume_profile_bio_${userId}`) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveLocalBio(userId, bio) {
+  if (!userId) return;
+  try {
+    if (bio) localStorage.setItem(`elolume_profile_bio_${userId}`, bio);
+    else localStorage.removeItem(`elolume_profile_bio_${userId}`);
+  } catch {}
+}
+
 export async function mount(stageElement, context) {
   const { store, services } = context;
   const db = services?.db;
@@ -182,7 +199,7 @@ export async function mount(stageElement, context) {
 
             <div>
               <label class="block text-xs font-medium text-slate-700 mb-1">Sobre você (Bio)</label>
-              <textarea name="bio" rows="2" placeholder="Conte um pouco sobre sua área, estudos e interesses..." class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500">${escapeText(p.bio || '')}</textarea>
+              <textarea name="bio" rows="2" placeholder="Conte um pouco sobre sua área, estudos e interesses..." class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500">${escapeText(p.bio || readLocalBio(state.user?.id) || '')}</textarea>
             </div>
 
             <div class="grid grid-cols-2 gap-2.5 pt-1">
@@ -235,18 +252,18 @@ export async function mount(stageElement, context) {
                      </div>
                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                        <div>
-                         <label class="block text-xs font-medium text-slate-700 mb-1">${isStudying ? 'Período / Semestre' : 'Registro Profissional / Lattes'}</label>
-                         <input name="author_period" value="${escapeText(p.author_period || p.author_registry || '')}" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white" />
+                         <label class="block text-xs font-medium text-slate-700 mb-1">${isStudying ? 'Período / Semestre' : 'Titulação / Ano (opcional)'}</label>
+                         <input name="author_semester" value="${escapeText(p.author_semester || p.author_period || '')}" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white" />
                        </div>
                        <div>
-                         <label class="block text-xs font-medium text-slate-700 mb-1">${isStudying ? 'RA / Matrícula Estudantil' : 'Especialização (opcional)'}</label>
-                         <input name="author_student_id" value="${escapeText(p.author_student_id || '')}" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white" />
+                         <label class="block text-xs font-medium text-slate-700 mb-1">${isStudying ? 'RA / Matrícula Estudantil' : 'Registro Profissional / Lattes'}</label>
+                         <input name="author_registry" value="${escapeText(p.author_registry || p.author_student_id || '')}" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white" />
                        </div>
                      </div>
                      <div>
                        <label class="block text-xs font-medium text-slate-700 mb-1">Comprovante acadêmico (Foto ou PDF — opcional atualizar)</label>
                        <input name="proof_file" type="file" accept="image/*,application/pdf,.pdf" class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-amber-600 file:text-white file:font-semibold" />
-                       ${p.author_proof_url ? `<p class="text-[11px] text-emerald-700 mt-1">✓ Comprovante já enviado com segurança.</p>` : ''}
+                       ${p.author_document_url || p.author_proof_url ? `<p class="text-[11px] text-emerald-700 mt-1">✓ Comprovante já enviado com segurança.</p>` : ''}
                      </div>
                    </div>`
                 : ''
@@ -298,12 +315,20 @@ export async function mount(stageElement, context) {
     // Graceful cover_url: lê da coluna profiles.cover_url se existir, senão cai para localStorage
     const coverUrl = (typeof p.cover_url === 'string' && p.cover_url.trim()) ? p.cover_url : readLocalCover(state.user.id);
     const isAuthor = Boolean(p.is_author);
-    const isVerified = Boolean(p.author_verified);
+    const isVerified = Boolean(
+      p.author_verified || p.author_verification_status === 'verified'
+    );
+    const isPendingReview = Boolean(
+      !isVerified && p.author_verification_status === 'pending_review'
+    );
     const statusBadge = isVerified
       ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">✓ Autor • Verificado</span>`
-      : isAuthor
+      : isPendingReview
       ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF6E4] border border-[#FDE68A] text-amber-900 text-xs font-semibold">◷ Autor • Verificação em análise</span>`
+      : isAuthor
+      ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">Autor EloLume</span>`
       : `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold">Leitor EloLume</span>`;
+    const displayBio = (typeof p.bio === 'string' && p.bio.trim()) ? p.bio.trim() : readLocalBio(state.user.id);
 
     const academicLine = [p.author_course, p.author_institution].filter(Boolean).join(' • ');
     const fullAcademic = [
@@ -450,14 +475,16 @@ export async function mount(stageElement, context) {
                            <span class="text-slate-800">${
                              isVerified
                                ? 'Autor verificado pela EloLume'
-                               : p.author_proof_url
+                               : p.author_document_url || p.author_proof_url
                                ? 'Documento de autor enviado'
                                : isAuthor
                                ? 'Cadastro de autor ativo'
                                : 'Conta de leitor'
                            }</span>
                            ${
-                             isAuthor && !isVerified
+                             isVerified
+                               ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Verificado ✓</span>`
+                               : isPendingReview
                                ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FEF6E4] text-amber-800 border border-[#FDE68A]">Em análise • EloLume</span>`
                                : ''
                            }
@@ -469,7 +496,7 @@ export async function mount(stageElement, context) {
                        </div>
                        <div>
                          <div class="text-xs font-semibold text-slate-500">Sobre o Autor</div>
-                         <div class="text-slate-700 mt-0.5 leading-relaxed">${escapeText(p.bio || 'Adicione uma breve apresentação clicando em Editar perfil.')}</div>
+                         <div class="text-slate-700 mt-0.5 leading-relaxed">${escapeText(displayBio || 'Adicione uma breve apresentação clicando em Editar perfil.')}</div>
                        </div>
                      </div>
                    </div>
@@ -643,28 +670,50 @@ export async function mount(stageElement, context) {
       state.saving = true;
       render();
       try {
+        let latestProfile = state.profile;
         if (state.profile?.is_author || cpf) {
           const proofFile = fd.get('proof_file');
-          await db.saveAuthorProfile(state.user.id, {
+          let documentUrl = undefined;
+          let verificationStatus = undefined;
+          if (proofFile && proofFile.size > 0 && typeof db.uploadAuthorDocument === 'function') {
+            documentUrl = await db.uploadAuthorDocument(state.user.id, proofFile);
+            if (state.profile?.author_verification_status !== 'verified') {
+              verificationStatus = 'pending_review';
+            }
+          }
+          latestProfile = await db.saveAuthorProfile(state.user.id, {
             fullName,
-            cpf: cpf || state.profile?.author_cpf || '',
-            area: authorArea,
-            studyStatus: String(fd.get('author_study_status') || state.editStudyStatus || 'cursando'),
-            qualification: String(fd.get('author_qualification') || ''),
-            course: String(fd.get('author_course') || ''),
-            institution: String(fd.get('author_institution') || ''),
-            period: String(fd.get('author_period') || ''),
-            studentId: String(fd.get('author_student_id') || ''),
-            proofFile: proofFile && proofFile.size > 0 ? proofFile : null,
+            authorCpf: cpf || state.profile?.author_cpf || null,
+            authorArea: authorArea || state.profile?.author_area || null,
+            studyStatus: String(fd.get('author_study_status') || state.editStudyStatus || state.profile?.author_study_status || 'cursando'),
+            qualification: String(fd.get('author_qualification') || state.profile?.author_qualification || ''),
+            semester: String(fd.get('author_semester') || state.profile?.author_semester || ''),
+            course: String(fd.get('author_course') || state.profile?.author_course || ''),
+            institution: String(fd.get('author_institution') || state.profile?.author_institution || ''),
+            registry: String(fd.get('author_registry') || state.profile?.author_registry || ''),
+            documentUrl,
+            verificationStatus,
           });
         }
-        const updated = await db.updateProfile(state.user.id, {
-          full_name: fullName,
-          bio,
-        });
-        if (updated) {
-          state.profile = updated;
-          store?.setState?.({ profile: updated });
+
+        // Salva bio na tabela profiles se a coluna existir; caso contrário, usa fallback local sem quebrar
+        saveLocalBio(state.user.id, bio);
+        try {
+          const updated = await db.updateProfile(state.user.id, {
+            full_name: fullName,
+            bio,
+          });
+          if (updated) latestProfile = updated;
+        } catch {
+          const updated = await db.updateProfile(state.user.id, {
+            full_name: fullName,
+          });
+          if (updated) latestProfile = { ...updated, bio };
+        }
+
+        if (latestProfile) {
+          state.profile = { ...latestProfile, bio: latestProfile.bio ?? bio };
+          store?.setState?.({ profile: state.profile });
         }
         state.showEditModal = false;
         showToast('Perfil atualizado com sucesso!', 'success');
