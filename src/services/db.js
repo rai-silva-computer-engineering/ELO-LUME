@@ -821,6 +821,57 @@ export async function deleteEduProject(projectId) {
   if (error) throw error;
 }
 
+
+/* ===========================
+   ADMIN — REVISÃO DE AUTORES
+   =========================== */
+
+export async function listAuthorReviewQueue() {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('profiles')
+    .select(
+      'id, full_name, avatar_url, is_author, author_cpf, author_area, author_study_status, author_qualification, author_semester, author_course, author_institution, author_registry, author_document_url, author_verification_status, author_ai_review, author_rejection_reason, author_reviewed_at, updated_at'
+    )
+    .in('author_verification_status', ['pending_review', 'verified', 'rejected'])
+    .order('updated_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function getAuthorDocumentSignedUrl(filePath, expiresInSeconds = 300) {
+  const client = ensureClient();
+  if (!filePath) throw new Error('Nenhum comprovante vinculado a este autor.');
+  const { data, error } = await client.storage
+    .from('author-documents')
+    .createSignedUrl(filePath, expiresInSeconds);
+  if (error) throw error;
+  if (!data?.signedUrl) throw new Error('Não foi possível gerar o link temporário do comprovante.');
+  return data.signedUrl;
+}
+
+export async function adminSetAuthorVerification(profileId, { status, rejectionReason = null } = {}) {
+  const client = ensureClient();
+  const allowed = ['pending_review', 'verified', 'rejected'];
+  if (!allowed.includes(status)) {
+    throw new Error('Status de verificação inválido.');
+  }
+  const now = new Date().toISOString();
+  const patch = {
+    author_verification_status: status,
+    author_rejection_reason: status === 'rejected' ? (rejectionReason || '').trim() || null : null,
+    author_reviewed_at: now,
+  };
+  const { data, error } = await client
+    .from('profiles')
+    .update(patch)
+    .eq('id', profileId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 export const db = {
   getProfile,
   fetchMyProfile,
@@ -869,6 +920,9 @@ export const db = {
   listEduProjects,
   createEduProject,
   deleteEduProject,
+  listAuthorReviewQueue,
+  getAuthorDocumentSignedUrl,
+  adminSetAuthorVerification,
 };
 
 export default db;
