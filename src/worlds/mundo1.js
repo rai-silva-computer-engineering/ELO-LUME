@@ -3735,9 +3735,14 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function renderActiveStudioBook() {
     const isEditor = state.studioView === 'editor';
+    const urlParams = new URLSearchParams(window.location.search);
+    const isHydratingUrlBook = Boolean(!state.activeBook && (state.loading || isRestoringHistory || urlParams.get('book')));
     let bodyPanel = '';
-    if (state.loading && !state.activeBook) {
-      bodyPanel = `<div class="text-center py-16 text-sm text-slate-500">Carregando Estúdio do Autor...</div>`;
+    if (isHydratingUrlBook) {
+      bodyPanel = `<div class="flex flex-col items-center justify-center py-24 gap-3 text-slate-500">
+        <div class="w-7 h-7 rounded-full border-2 border-amber-500 border-t-transparent animate-spin"></div>
+        <p class="text-sm font-medium">Carregando sua obra...</p>
+      </div>`;
     } else if (isEditor && state.activeBook) {
       bodyPanel = renderPageEditorPanel();
     } else if (state.studioView === 'references' && state.activeBook) {
