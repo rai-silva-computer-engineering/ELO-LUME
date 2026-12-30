@@ -18,6 +18,7 @@ import { mount as mountSocial } from './worlds/mundo4.js';
 import { mount as mountVideos } from './worlds/mundo5.js';
 import { mount as mountSobre } from './worlds/sobre.js';
 import { mount as mountPerfil } from './worlds/perfil.js';
+import { mount as mountAdmin } from './worlds/admin.js';
 
 const routes = {
   '/': { path: '/', breadcrumb: 'Universo › Dashboard', mount: mountUniverso },
@@ -29,6 +30,7 @@ const routes = {
   '/videos': { path: '/videos', breadcrumb: 'Mundo Vídeos', mount: mountVideos },
   '/sobre': { path: '/sobre', breadcrumb: 'Universo › Sobre a EloLume', mount: mountSobre },
   '/perfil': { path: '/perfil', breadcrumb: 'Meu Perfil', mount: mountPerfil },
+  '/admin': { path: '/admin', breadcrumb: 'Administração › Painel de Revisão', mount: mountAdmin },
 };
 
 async function syncUserSession(session) {
