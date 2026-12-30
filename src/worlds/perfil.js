@@ -2,7 +2,7 @@ import { navigate } from '../core/router.js';
 import { escapeText } from '../core/sanitize.js';
 import { openAuthModal } from '../components/authModal.js';
 import { showToast } from '../components/toast.js';
-import { signOut } from '../services/auth.js';
+import { signOut, getSession } from '../services/auth.js';
 import { VISUAL_ASSETS } from '../assets/visualAssets.js';
 
 const LOCAL_COVER_PREFIX = 'elolume_profile_cover_';
@@ -321,10 +321,15 @@ export async function mount(stageElement, context) {
     const isPendingReview = Boolean(
       !isVerified && p.author_verification_status === 'pending_review'
     );
+    const isRejected = Boolean(
+      !isVerified && p.author_verification_status === 'rejected'
+    );
     const statusBadge = isVerified
       ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">✓ Autor • Verificado</span>`
       : isPendingReview
       ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF6E4] border border-[#FDE68A] text-amber-900 text-xs font-semibold">◷ Autor • Verificação em análise</span>`
+      : isRejected
+      ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">! Comprovante precisa de ajuste</span>`
       : isAuthor
       ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">Autor EloLume</span>`
       : `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold">Leitor EloLume</span>`;
@@ -711,12 +716,44 @@ export async function mount(stageElement, context) {
           if (updated) latestProfile = { ...updated, bio };
         }
 
+        let verificationFeedback = '';
+        const uploadedNewProof = Boolean(fd.get('proof_file') && fd.get('proof_file').size > 0);
+        if (uploadedNewProof && latestProfile?.author_verification_status !== 'verified') {
+          try {
+            showToast('Validando seu comprovante...', 'info');
+            const session = await getSession();
+            const token = session?.access_token || '';
+            if (token) {
+              const verifyResp = await fetch('/api/verify-author', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({}),
+              });
+              const verifyData = await verifyResp.json().catch(() => ({}));
+              if (verifyResp.ok && verifyData?.status === 'verified') {
+                const refreshed = await db.fetchMyProfile(state.user.id);
+                if (refreshed) latestProfile = refreshed;
+                verificationFeedback =
+                  verifyData.message || 'Comprovante validado automaticamente! Selo Autor • Verificado ativo.';
+              } else if (verifyData?.message) {
+                verificationFeedback = verifyData.message;
+              }
+            }
+          } catch {
+            // Falha na verificação automática nunca bloqueia o salvamento: mantém em análise
+            verificationFeedback = 'Alterações salvas! Seu comprovante foi enviado para análise da equipe EloLume.';
+          }
+        }
+
         if (latestProfile) {
           state.profile = { ...latestProfile, bio: latestProfile.bio ?? bio };
           store?.setState?.({ profile: state.profile });
         }
         state.showEditModal = false;
-        showToast('Perfil atualizado com sucesso!', 'success');
+        showToast(verificationFeedback || 'Perfil atualizado com sucesso!', 'success');
       } catch (err) {
         showToast(err.message || 'Erro ao salvar perfil.', 'error');
       } finally {
