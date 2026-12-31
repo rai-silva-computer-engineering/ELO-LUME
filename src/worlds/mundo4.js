@@ -155,12 +155,21 @@ export function mount(container, { store, services }) {
   const initialDraft = readInitialQueryDraft();
 
   const state = {
+    activeTab: new URLSearchParams(window.location.search).get('tab') === 'dm' ? 'dm' : 'feed',
     worldFilter: 'todos',
     typeFilter: 'todos',
     nicheFilter: 'todos',
     searchQuery: '',
     posts: [],
     loading: false,
+    dmMessages: [],
+    dmLoading: false,
+    dmActivePeer: null,
+    dmDraft: '',
+    dmSending: false,
+    dmSearchQuery: '',
+    dmSearchResults: [],
+    dmSearching: false,
     submitting: false,
     draftType: initialDraft.postType,
     draftWorld: initialDraft.world,
@@ -212,6 +221,293 @@ export function mount(container, { store, services }) {
       state.loading = false;
       render();
     }
+  }
+
+  async function loadDirectMessages({ silent = false } = {}) {
+    const user = store.getState().user;
+    if (!user || typeof services.db.listDirectMessages !== 'function') {
+      state.dmMessages = [];
+      return;
+    }
+    if (!silent) {
+      state.dmLoading = true;
+      render();
+    }
+    try {
+      state.dmMessages = await services.db.listDirectMessages(user.id);
+      if (state.dmActivePeer?.id) {
+        const hasUnread = state.dmMessages.some(
+          (m) => m.sender_id === state.dmActivePeer.id && m.receiver_id === user.id && !m.is_read
+        );
+        if (hasUnread && typeof services.db.markConversationRead === 'function') {
+          await services.db.markConversationRead({ userId: user.id, peerId: state.dmActivePeer.id }).catch(() => {});
+          state.dmMessages = state.dmMessages.map((m) =>
+            m.sender_id === state.dmActivePeer.id && m.receiver_id === user.id ? { ...m, is_read: true } : m
+          );
+        }
+      }
+    } catch {
+      // Silencioso caso a tabela direct_messages ainda não tenha sido criada
+    } finally {
+      state.dmLoading = false;
+      render();
+    }
+  }
+
+  function getUnreadDmCount(user) {
+    if (!user) return 0;
+    return state.dmMessages.filter((m) => m.receiver_id === user.id && !m.is_read).length;
+  }
+
+  function buildConversationList(user) {
+    if (!user) return [];
+    const map = new Map();
+    for (const msg of state.dmMessages) {
+      const isMeSender = msg.sender_id === user.id;
+      const peerId = isMeSender ? msg.receiver_id : msg.sender_id;
+      const peerProfile = isMeSender ? msg.receiver : msg.sender;
+      const prev = map.get(peerId);
+      const unreadInc = !isMeSender && !msg.is_read ? 1 : 0;
+      map.set(peerId, {
+        peerId,
+        peerName: peerProfile?.full_name || prev?.peerName || 'Membro EloLume',
+        peerAvatar: peerProfile?.avatar_url || prev?.peerAvatar || '',
+        lastContent: msg.content,
+        lastAt: msg.created_at,
+        unread: (prev?.unread || 0) + unreadInc,
+      });
+    }
+    if (state.dmActivePeer?.id && !map.has(state.dmActivePeer.id)) {
+      map.set(state.dmActivePeer.id, {
+        peerId: state.dmActivePeer.id,
+        peerName: state.dmActivePeer.full_name || 'Membro EloLume',
+        peerAvatar: state.dmActivePeer.avatar_url || '',
+        lastContent: 'Nova conversa',
+        lastAt: new Date().toISOString(),
+        unread: 0,
+      });
+    }
+    return [...map.values()].sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
+  }
+
+  async function openDirectChatWith(peer) {
+    const user = store.getState().user;
+    if (!user) {
+      openAuthModal('login');
+      return;
+    }
+    if (!peer?.id || peer.id === user.id) return;
+    state.activeTab = 'dm';
+    state.dmActivePeer = {
+      id: peer.id,
+      full_name: peer.full_name || 'Membro EloLume',
+      avatar_url: peer.avatar_url || '',
+    };
+    state.dmSearchQuery = '';
+    state.dmSearchResults = [];
+    render();
+    await loadDirectMessages({ silent: true });
+    const box = container.querySelector('#dm-messages-scroll');
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
+  function renderDirectMessagesTab(user) {
+    if (!user) {
+      return `
+        <div class="p-8 rounded-2xl border border-violet-200 bg-white text-center space-y-3 shadow-sm">
+          <p class="text-sm font-bold text-slate-900">Entre na sua conta para usar o Chat Privado</p>
+          <p class="text-xs text-slate-500">Converse 1-a-1 com autores, colegas de estudo e criadores da EloLume com privacidade total.</p>
+          <button type="button" id="social-login-btn" class="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold transition cursor-pointer">Entrar na EloLume</button>
+        </div>
+      `;
+    }
+
+    const conversations = buildConversationList(user);
+    const activePeer = state.dmActivePeer;
+    const threadMessages = activePeer
+      ? state.dmMessages.filter(
+          (m) =>
+            (m.sender_id === user.id && m.receiver_id === activePeer.id) ||
+            (m.sender_id === activePeer.id && m.receiver_id === user.id)
+        )
+      : [];
+
+    return `
+      <div class="grid grid-cols-1 md:grid-cols-[290px_1fr] gap-4 min-h-[520px]">
+        <!-- Lista de Conversas + Buscar Membro -->
+        <aside class="rounded-2xl border border-slate-200 bg-white shadow-sm flex flex-col overflow-hidden">
+          <div class="p-3.5 border-b border-slate-100 space-y-2">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold text-slate-900 uppercase tracking-wide">Conversas Privadas</h2>
+              <button type="button" id="dm-refresh-btn" class="text-[11px] font-semibold text-violet-700 hover:underline cursor-pointer">↻ Atualizar</button>
+            </div>
+            <input
+              type="text"
+              id="dm-search-member"
+              value="${escapeText(state.dmSearchQuery)}"
+              placeholder="Buscar membro pelo nome..."
+              class="w-full rounded-xl bg-slate-50 focus:bg-white border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-violet-500"
+            />
+            ${
+              state.dmSearchQuery.trim()
+                ? `<div class="rounded-xl border border-violet-200 bg-[#F5F3FF]/60 p-1.5 space-y-1 max-h-44 overflow-y-auto">
+                    ${
+                      state.dmSearching
+                        ? `<p class="text-[11px] text-slate-500 px-2 py-1">Buscando...</p>`
+                        : state.dmSearchResults.length === 0
+                        ? `<p class="text-[11px] text-slate-500 px-2 py-1">Nenhum membro encontrado.</p>`
+                        : state.dmSearchResults
+                            .map(
+                              (p) => `
+                                <button
+                                  type="button"
+                                  data-dm-pick-peer="${escapeText(p.id)}"
+                                  data-dm-peer-name="${escapeText(p.full_name || 'Membro EloLume')}"
+                                  data-dm-peer-avatar="${escapeText(p.avatar_url || '')}"
+                                  class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white text-left transition cursor-pointer"
+                                >
+                                  <span class="w-6 h-6 rounded-full bg-violet-100 text-violet-700 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                    ${escapeText((p.full_name || 'M').slice(0, 1).toUpperCase())}
+                                  </span>
+                                  <span class="text-xs font-semibold text-slate-800 truncate">${escapeText(p.full_name || 'Membro EloLume')}</span>
+                                </button>
+                              `
+                            )
+                            .join('')
+                    }
+                  </div>`
+                : ''
+            }
+          </div>
+
+          <div class="flex-1 overflow-y-auto divide-y divide-slate-100">
+            ${
+              state.dmLoading && conversations.length === 0
+                ? `<p class="p-4 text-xs text-slate-400">Carregando conversas...</p>`
+                : conversations.length === 0
+                ? `<div class="p-5 text-center space-y-1.5">
+                    <p class="text-xs font-semibold text-slate-700">Nenhuma conversa ainda</p>
+                    <p class="text-[11px] text-slate-400">Busque um membro acima ou clique em "✉️ Mensagem" em qualquer post da Praça Viva.</p>
+                  </div>`
+                : conversations
+                    .map((conv) => {
+                      const isActive = activePeer?.id === conv.peerId;
+                      return `
+                        <button
+                          type="button"
+                          data-dm-pick-peer="${escapeText(conv.peerId)}"
+                          data-dm-peer-name="${escapeText(conv.peerName)}"
+                          data-dm-peer-avatar="${escapeText(conv.peerAvatar)}"
+                          class="w-full p-3.5 flex items-center gap-2.5 text-left transition cursor-pointer ${
+                            isActive ? 'bg-[#F5F3FF]' : 'hover:bg-slate-50'
+                          }"
+                        >
+                          ${
+                            conv.peerAvatar
+                              ? `<img src="${escapeText(conv.peerAvatar)}" alt="${escapeText(conv.peerName)}" class="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0" />`
+                              : `<span class="w-9 h-9 rounded-full bg-violet-100 border border-violet-200 text-violet-700 text-xs font-bold flex items-center justify-center shrink-0">
+                                  ${escapeText(conv.peerName.slice(0, 1).toUpperCase())}
+                                </span>`
+                          }
+                          <div class="min-w-0 flex-1">
+                            <div class="flex items-center justify-between gap-1">
+                              <p class="text-xs font-bold text-slate-900 truncate">${escapeText(conv.peerName)}</p>
+                              <span class="text-[10px] text-slate-400 shrink-0">${escapeText(formatDate(conv.lastAt))}</span>
+                            </div>
+                            <p class="text-[11px] text-slate-500 truncate">${escapeText(conv.lastContent)}</p>
+                          </div>
+                          ${
+                            conv.unread > 0
+                              ? `<span class="px-1.5 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-bold shrink-0">${conv.unread}</span>`
+                              : ''
+                          }
+                        </button>
+                      `;
+                    })
+                    .join('')
+            }
+          </div>
+        </aside>
+
+        <!-- Área da Conversa Ativa -->
+        <div class="rounded-2xl border border-slate-200 bg-white shadow-sm flex flex-col overflow-hidden min-h-[460px] max-h-[640px]">
+          ${
+            !activePeer
+              ? `<div class="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2">
+                  <span class="text-3xl">💬</span>
+                  <p class="text-sm font-bold text-slate-900">Selecione uma conversa ou busque alguém</p>
+                  <p class="text-xs text-slate-500 max-w-sm">Suas mensagens privadas são visíveis apenas entre você e a outra pessoa.</p>
+                </div>`
+              : `
+                <div class="px-4 py-3 border-b border-slate-100 bg-[#F5F3FF]/50 flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    ${
+                      activePeer.avatar_url
+                        ? `<img src="${escapeText(activePeer.avatar_url)}" alt="${escapeText(activePeer.full_name)}" class="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0" />`
+                        : `<span class="w-8 h-8 rounded-full bg-violet-100 border border-violet-200 text-violet-700 text-xs font-bold flex items-center justify-center shrink-0">
+                            ${escapeText((activePeer.full_name || 'M').slice(0, 1).toUpperCase())}
+                          </span>`
+                    }
+                    <div class="min-w-0">
+                      <p class="text-sm font-bold text-slate-900 truncate">${escapeText(activePeer.full_name)}</p>
+                      <p class="text-[11px] text-slate-500">Chat privado 1-a-1</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="dm-messages-scroll" class="flex-1 overflow-y-auto p-4 space-y-2.5 bg-slate-50/40">
+                  ${
+                    threadMessages.length === 0
+                      ? `<p class="text-center text-xs text-slate-400 py-8">Envie a primeira mensagem para iniciar a conversa com ${escapeText(activePeer.full_name)}.</p>`
+                      : threadMessages
+                          .map((m) => {
+                            const isMine = m.sender_id === user.id;
+                            return `
+                              <div class="flex ${isMine ? 'justify-end' : 'justify-start'}">
+                                <div class="max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-xs ${
+                                  isMine
+                                    ? 'bg-violet-600 text-white rounded-br-sm'
+                                    : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
+                                }">
+                                  <p class="whitespace-pre-line break-words">${escapeText(m.content)}</p>
+                                  <div class="mt-1 flex items-center justify-end gap-2 text-[10px] ${
+                                    isMine ? 'text-violet-200' : 'text-slate-400'
+                                  }">
+                                    <span>${escapeText(formatDate(m.created_at))}</span>
+                                    ${
+                                      isMine
+                                        ? `<button type="button" data-dm-delete="${escapeText(m.id)}" class="hover:text-white cursor-pointer" title="Apagar mensagem">✕</button>`
+                                        : ''
+                                    }
+                                  </div>
+                                </div>
+                              </div>
+                            `;
+                          })
+                          .join('')
+                  }
+                </div>
+
+                <form id="dm-send-form" class="p-3 border-t border-slate-100 bg-white flex items-center gap-2">
+                  <input
+                    type="text"
+                    id="dm-message-input"
+                    value="${escapeText(state.dmDraft)}"
+                    maxlength="2000"
+                    placeholder="Escreva uma mensagem privada..."
+                    class="flex-1 rounded-xl bg-slate-50 focus:bg-white border border-slate-200 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-violet-500"
+                  />
+                  <button
+                    type="submit"
+                    ${state.dmSending ? 'disabled' : ''}
+                    class="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-60 shrink-0"
+                  >${state.dmSending ? 'Enviando...' : 'Enviar'}</button>
+                </form>
+              `
+          }
+        </div>
+      </div>
+    `;
   }
 
   async function loadCommentsForPost(postId) {
@@ -595,6 +891,17 @@ export function mount(container, { store, services }) {
                       : ''
                   }
                   ${
+                    !isMine && user && post.author_id
+                      ? `<button
+                          type="button"
+                          data-dm-pick-peer="${escapeText(post.author_id)}"
+                          data-dm-peer-name="${escapeText(authorName)}"
+                          data-dm-peer-avatar="${escapeText(avatarUrl)}"
+                          class="px-2.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-700 text-[11px] font-semibold transition cursor-pointer"
+                        >✉️ Mensagem</button>`
+                      : ''
+                  }
+                  ${
                     isMine
                       ? `<button type="button" data-delete-post="${escapeText(post.id)}" class="text-xs text-slate-400 hover:text-rose-600 px-2 py-1 rounded-lg hover:bg-rose-50 transition cursor-pointer">Excluir</button>`
                       : ''
@@ -652,10 +959,43 @@ export function mount(container, { store, services }) {
               Mundo Social
             </span>
             <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Praça Viva da EloLume</h1>
-            <p class="text-xs sm:text-sm text-slate-600">Conecte-se com leitores, autores, estudantes e criadores — compartilhe descobertas, dúvidas, bastidores e momentos reais.</p>
+            <p class="text-xs sm:text-sm text-slate-600">Conecte-se com leitores, autores, estudantes e criadores — compartilhe descobertas, dúvidas, bastidores e converse no privado.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              data-social-tab="feed"
+              class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                state.activeTab === 'feed'
+                  ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
+                  : 'bg-white text-slate-700 border-violet-200 hover:bg-violet-50'
+              }"
+            >🌐 Praça Viva</button>
+            <button
+              type="button"
+              data-social-tab="dm"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                state.activeTab === 'dm'
+                  ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
+                  : 'bg-white text-slate-700 border-violet-200 hover:bg-violet-50'
+              }"
+            >
+              <span>💬 Mensagens Privadas</span>
+              ${
+                getUnreadDmCount(user) > 0
+                  ? `<span class="px-1.5 py-0.5 rounded-full ${
+                      state.activeTab === 'dm' ? 'bg-white text-violet-700' : 'bg-violet-600 text-white'
+                    } text-[10px] font-bold">${getUnreadDmCount(user)}</span>`
+                  : ''
+              }
+            </button>
           </div>
         </header>
 
+        ${
+          state.activeTab === 'dm'
+            ? renderDirectMessagesTab(user)
+            : `
         ${
           user
             ? `
@@ -780,6 +1120,8 @@ export function mount(container, { store, services }) {
         </div>
 
         <div class="space-y-3.5">${feedHtml}</div>
+        `
+        }
       </section>
 
       ${
@@ -799,6 +1141,41 @@ export function mount(container, { store, services }) {
     (event) => {
       if (event.target.id === 'social-post-body') {
         state.draftText = event.target.value;
+        return;
+      }
+      if (event.target.id === 'dm-message-input') {
+        state.dmDraft = event.target.value;
+        return;
+      }
+      if (event.target.id === 'dm-search-member') {
+        state.dmSearchQuery = event.target.value;
+        const q = state.dmSearchQuery.trim();
+        const user = store.getState().user;
+        if (!q || typeof services.db.searchProfiles !== 'function') {
+          state.dmSearchResults = [];
+          render();
+          const inp = container.querySelector('#dm-search-member');
+          if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+          return;
+        }
+        state.dmSearching = true;
+        render();
+        const inp = container.querySelector('#dm-search-member');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        services.db
+          .searchProfiles(q, user?.id || null, 10)
+          .then((res) => {
+            if (state.dmSearchQuery.trim() !== q) return;
+            state.dmSearchResults = res;
+            state.dmSearching = false;
+            render();
+            const inp2 = container.querySelector('#dm-search-member');
+            if (inp2) { inp2.focus(); inp2.setSelectionRange(inp2.value.length, inp2.value.length); }
+          })
+          .catch(() => {
+            state.dmSearching = false;
+            render();
+          });
         return;
       }
       const commentPostId = event.target.getAttribute('data-comment-input');
@@ -848,6 +1225,44 @@ export function mount(container, { store, services }) {
   container.addEventListener(
     'click',
     async (event) => {
+      const socialTabBtn = event.target.closest('[data-social-tab]');
+      if (socialTabBtn) {
+        state.activeTab = socialTabBtn.getAttribute('data-social-tab');
+        render();
+        if (state.activeTab === 'dm') {
+          await loadDirectMessages({ silent: true });
+        }
+        return;
+      }
+
+      if (event.target.closest('#dm-refresh-btn')) {
+        await loadDirectMessages({ silent: false });
+        return;
+      }
+
+      const pickPeerBtn = event.target.closest('[data-dm-pick-peer]');
+      if (pickPeerBtn) {
+        await openDirectChatWith({
+          id: pickPeerBtn.getAttribute('data-dm-pick-peer'),
+          full_name: pickPeerBtn.getAttribute('data-dm-peer-name') || 'Membro EloLume',
+          avatar_url: pickPeerBtn.getAttribute('data-dm-peer-avatar') || '',
+        });
+        return;
+      }
+
+      const delDmBtn = event.target.closest('[data-dm-delete]');
+      if (delDmBtn && typeof services.db.deleteDirectMessage === 'function') {
+        const msgId = delDmBtn.getAttribute('data-dm-delete');
+        try {
+          await services.db.deleteDirectMessage(msgId);
+          state.dmMessages = state.dmMessages.filter((m) => m.id !== msgId);
+          render();
+        } catch (err) {
+          showToast(err?.message || 'Erro ao apagar mensagem.', 'error');
+        }
+        return;
+      }
+
       if (event.target.closest('#social-lightbox')) {
         state.lightboxImageUrl = '';
         render();
@@ -1049,6 +1464,35 @@ export function mount(container, { store, services }) {
   container.addEventListener(
     'submit',
     async (event) => {
+      if (event.target.id === 'dm-send-form') {
+        event.preventDefault();
+        const user = store.getState().user;
+        if (!user || !state.dmActivePeer?.id || state.dmSending) return;
+        const text = state.dmDraft.trim();
+        if (!text || typeof services.db.sendDirectMessage !== 'function') return;
+        state.dmSending = true;
+        render();
+        try {
+          const sent = await services.db.sendDirectMessage({
+            senderId: user.id,
+            receiverId: state.dmActivePeer.id,
+            content: text,
+          });
+          state.dmMessages = [...state.dmMessages, sent];
+          state.dmDraft = '';
+        } catch (err) {
+          showToast(err?.message || 'Erro ao enviar mensagem privada.', 'error');
+        } finally {
+          state.dmSending = false;
+          render();
+          const box = container.querySelector('#dm-messages-scroll');
+          if (box) box.scrollTop = box.scrollHeight;
+          const inp = container.querySelector('#dm-message-input');
+          if (inp) inp.focus();
+        }
+        return;
+      }
+
       const commentPostId = event.target.getAttribute('data-comment-form');
       if (commentPostId) {
         event.preventDefault();
@@ -1147,17 +1591,26 @@ export function mount(container, { store, services }) {
     { signal }
   );
 
+  const dmPollTimer = setInterval(() => {
+    if (state.activeTab === 'dm' && store.getState().user && !state.dmSending) {
+      loadDirectMessages({ silent: true });
+    }
+  }, 8000);
+
   const unsubscribe = store.subscribe((st) => {
     const currentUserId = st.user?.id || null;
     if (currentUserId !== state.lastUserId) {
       state.lastUserId = currentUserId;
       loadFeed();
+      loadDirectMessages({ silent: true });
     }
   });
 
   loadFeed();
+  loadDirectMessages({ silent: true });
 
   return function unmount() {
+    clearInterval(dmPollTimer);
     clearPhotoPreview();
     controller.abort();
     unsubscribe();
