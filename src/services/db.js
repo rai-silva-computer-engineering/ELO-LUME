@@ -1020,6 +1020,55 @@ export async function deleteTechChallenge(challengeId) {
   return true;
 }
 
+export async function listTechChallengeSubmissions(challengeId = null) {
+  const client = ensureClient();
+  let query = client
+    .from('tech_challenge_submissions')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (challengeId) {
+    query = query.eq('challenge_id', challengeId);
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  return attachAuthorProfiles(data || [], 'author_id');
+}
+
+export async function createTechChallengeSubmission({
+  challengeId,
+  authorId,
+  projectId = null,
+  title,
+  description,
+  repoUrl = null,
+  demoUrl = null,
+}) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('tech_challenge_submissions')
+    .insert({
+      challenge_id: challengeId,
+      author_id: authorId,
+      project_id: projectId || null,
+      title: String(title || '').trim(),
+      description: String(description || '').trim(),
+      repo_url: repoUrl ? String(repoUrl).trim() : null,
+      demo_url: demoUrl ? String(demoUrl).trim() : null,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  const [withAuthor] = await attachAuthorProfiles([data], 'author_id');
+  return withAuthor || data;
+}
+
+export async function deleteTechChallengeSubmission(submissionId) {
+  const client = ensureClient();
+  const { error } = await client.from('tech_challenge_submissions').delete().eq('id', submissionId);
+  if (error) throw error;
+  return true;
+}
+
 export const db = {
   getProfile,
   fetchMyProfile,
@@ -1080,6 +1129,9 @@ export const db = {
   createTechChallenge,
   updateTechChallenge,
   deleteTechChallenge,
+  listTechChallengeSubmissions,
+  createTechChallengeSubmission,
+  deleteTechChallengeSubmission,
 };
 
 export default db;
