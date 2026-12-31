@@ -927,6 +927,16 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
               <span class="shrink-0">→</span>
             </button>
 
+            <!-- Ponte para o Mundo Social -->
+            <button
+              type="button"
+              id="xray-social-bridge"
+              class="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-xl bg-[#F5F3FF] hover:bg-violet-100 border border-violet-200 text-violet-900 text-xs font-semibold transition cursor-pointer text-left"
+            >
+              <span class="truncate">🆘 Travei no Bloco ${activeBlock.step} — Perguntar no Social</span>
+              <span class="shrink-0">→</span>
+            </button>
+
             ${
               messages.length > 0
                 ? `<div class="space-y-3 pt-2 border-t border-slate-100">
@@ -1117,6 +1127,27 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
             window.dispatchEvent(new CustomEvent('elolume:editorial-search', { detail: { query: topic } }));
           }, 140);
         }
+        return;
+      }
+
+      if (target.closest('#xray-social-bridge')) {
+        e.preventDefault();
+        e.stopPropagation();
+        const activeBlock = blocks[xrayState.activeIndex] || blocks[0];
+        const authorName = project?.author?.full_name || '';
+        const params = new URLSearchParams({
+          type: 'duvida',
+          world: 'tecnologia',
+          niche: 'projetos',
+          refType: 'project',
+          refId: String(project?.id || ''),
+          refTitle: String(project?.title || 'Projeto do Raio-X Vivo'),
+          refSubtitle: activeBlock ? `Bloco ${activeBlock.step}: ${activeBlock.title}` : '',
+          refUrl: `/tecnologia?project=${encodeURIComponent(project?.id || '')}&view=xray`,
+          mention: authorName,
+        });
+        cleanup();
+        navigate(`/social?${params.toString()}`);
         return;
       }
 
