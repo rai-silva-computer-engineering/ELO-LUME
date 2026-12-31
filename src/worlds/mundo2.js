@@ -614,15 +614,16 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
     xrayState.sending = true;
     renderXray();
 
+    const safeQuestion = question.slice(0, 500);
     const contextualPrompt = [
-      `[Modo Raio-X Vivo — Projeto: "${project?.title || ''}" | Área: ${project?.area || 'Tecnologia'}]`,
-      `[Bloco ${activeBlock.step}: ${activeBlock.title} (${activeBlock.subtitle})]`,
-      `O que faz: ${activeBlock.what_it_does}`,
-      `Por que existe: ${activeBlock.why_it_exists}`,
-      `O que quebra sem ele: ${activeBlock.what_breaks}`,
-      `Código:\n${activeBlock.code_snippet.slice(0, 650)}`,
-      `Pergunta do estudante: ${question}`,
+      `[Modo Raio-X Vivo — Projeto: "${String(project?.title || '').slice(0, 100)}" | Área: ${String(project?.area || 'Tecnologia').slice(0, 40)}]`,
+      `[Bloco ${activeBlock.step}: ${String(activeBlock.title || '').slice(0, 100)} (${String(activeBlock.subtitle || '').slice(0, 100)})]`,
+      `Pergunta do estudante: ${safeQuestion}`,
       `Responda de forma clara, didática e por primeiros princípios em português do Brasil.`,
+      `O que faz: ${String(activeBlock.what_it_does || '').slice(0, 220)}`,
+      `Por que existe: ${String(activeBlock.why_it_exists || '').slice(0, 220)}`,
+      `O que quebra sem ele: ${String(activeBlock.what_breaks || '').slice(0, 220)}`,
+      `Código:\n${String(activeBlock.code_snippet || '').slice(0, 520)}`,
     ]
       .join('\n')
       .slice(0, 1950);
@@ -1065,6 +1066,14 @@ export async function mount(stage, context = {}) {
     showProjectModal: false,
     showChallengeModal: false,
     saving: false,
+    projectDraft: {
+      title: '',
+      area: 'Sistemas',
+      stack: '',
+      summary: '',
+      repo_url: '',
+      demo_url: '',
+    },
     draftBlocks: defaultProjectBlocksDraft(),
   };
 
@@ -1077,7 +1086,7 @@ export async function mount(stage, context = {}) {
     if (!input) return;
     input.placeholder = isTechHub
       ? 'Pesquisar projetos, laboratórios ou desafios...'
-      : 'Pesquisar no EloLume...';
+      : 'Pesquisar na EloLume...';
   }
 
   function teardownXray() {
@@ -1408,31 +1417,31 @@ export async function mount(stage, context = {}) {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div class="sm:col-span-2">
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Título do projeto *</label>
-                <input name="title" required placeholder="Ex.: Monitor de Umidade com ESP32" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <input name="title" data-project-field="title" value="${escapeText(state.projectDraft.title)}" required placeholder="Ex.: Monitor de Umidade com ESP32" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Área *</label>
-                <select name="area" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white">
+                <select name="area" data-project-field="area" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white">
                   ${AREAS.filter((a) => a !== 'Todos')
-                    .map((a) => `<option value="${escapeText(a)}">${escapeText(a)}</option>`)
+                    .map((a) => `<option value="${escapeText(a)}" ${state.projectDraft.area === a ? 'selected' : ''}>${escapeText(a)}</option>`)
                     .join('')}
                 </select>
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Stack (separada por vírgula)</label>
-                <input name="stack" placeholder="JavaScript, Node.js, PostgreSQL" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <input name="stack" data-project-field="stack" value="${escapeText(state.projectDraft.stack)}" placeholder="JavaScript, Node.js, PostgreSQL" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
               <div class="sm:col-span-2">
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Resumo do projeto *</label>
-                <textarea name="summary" required rows="2" placeholder="Explique em 1 ou 2 frases o que este projeto resolve." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                <textarea name="summary" data-project-field="summary" required rows="2" placeholder="Explique em 1 ou 2 frases o que este projeto resolve." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">${escapeText(state.projectDraft.summary)}</textarea>
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Link do GitHub (opcional)</label>
-                <input name="repo_url" type="url" placeholder="https://github.com/..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <input name="repo_url" data-project-field="repo_url" value="${escapeText(state.projectDraft.repo_url)}" type="url" placeholder="https://github.com/..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Link de Demo (opcional)</label>
-                <input name="demo_url" type="url" placeholder="https://..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <input name="demo_url" data-project-field="demo_url" value="${escapeText(state.projectDraft.demo_url)}" type="url" placeholder="https://..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
             </div>
 
@@ -1656,6 +1665,11 @@ export async function mount(stage, context = {}) {
   stage.addEventListener(
     'input',
     (e) => {
+      const projField = e.target.getAttribute('data-project-field');
+      if (projField && projField in state.projectDraft) {
+        state.projectDraft[projField] = e.target.value;
+        return;
+      }
       const idxAttr = e.target.getAttribute('data-blk-idx');
       const field = e.target.getAttribute('data-blk-field');
       if (idxAttr !== null && field) {
@@ -1671,6 +1685,11 @@ export async function mount(stage, context = {}) {
   stage.addEventListener(
     'change',
     async (e) => {
+      const projField = e.target.getAttribute('data-project-field');
+      if (projField && projField in state.projectDraft) {
+        state.projectDraft[projField] = e.target.value;
+        return;
+      }
       const statusSel = e.target.closest('[data-challenge-status-select]');
       if (statusSel) {
         const id = statusSel.getAttribute('data-challenge-status-select');
@@ -1733,6 +1752,14 @@ export async function mount(stage, context = {}) {
           openAuthModal('login');
           return;
         }
+        state.projectDraft = {
+          title: '',
+          area: 'Sistemas',
+          stack: '',
+          summary: '',
+          repo_url: '',
+          demo_url: '',
+        };
         state.draftBlocks = defaultProjectBlocksDraft();
         state.showProjectModal = true;
         render();
