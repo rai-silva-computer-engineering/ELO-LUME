@@ -116,8 +116,9 @@ function defaultProjectBlocksDraft() {
   ];
 }
 
-export async function mount({ stage, store, services }) {
-  const { db } = services;
+export async function mount(stage, context = {}) {
+  const { store, services = {} } = context;
+  const db = services.db;
   const controller = new AbortController();
   const { signal } = controller;
 
