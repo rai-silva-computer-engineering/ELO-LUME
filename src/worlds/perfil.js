@@ -7,6 +7,27 @@ import { VISUAL_ASSETS } from '../assets/visualAssets.js';
 
 const LOCAL_COVER_PREFIX = 'elolume_profile_cover_';
 
+const GENDER_OPTIONS = ['Masculino', 'Feminino'];
+const MARITAL_OPTIONS = ['Solteiro(a)', 'Namorando', 'Noivo(a)', 'Casado(a)'];
+const RELIGION_OPTIONS = [
+  'Sem religião',
+  'Católico',
+  'Adventista',
+  'Batista',
+  'Presbiteriano',
+  'Messiânico',
+  'Mórmon',
+  'Outros',
+];
+
+function getTodayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function getInitials(name) {
   const parts = String(name || 'EL').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'EL';
@@ -267,6 +288,75 @@ export async function mount(stageElement, context) {
             <div>
               <label class="block text-xs font-medium text-slate-700 mb-1">Sobre você (Bio)</label>
               <textarea name="bio" rows="2" placeholder="Conte um pouco sobre sua área, estudos e interesses..." class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500">${escapeText(p.bio || readLocalBio(state.user?.id) || '')}</textarea>
+            </div>
+
+            <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-3">
+              <div>
+                <div class="text-xs font-bold text-slate-900">Dados Pessoais e Afinidades</div>
+                <p class="text-[11px] text-slate-500 mt-0.5">
+                  Apenas a data de nascimento é obrigatória por lei (e fica privada). As afinidades abaixo são opcionais e só aparecem para outros se você autorizar.
+                </p>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Data de nascimento *</label>
+                  <input
+                    type="date"
+                    name="birth_date"
+                    min="1900-01-01"
+                    max="${getTodayIso()}"
+                    value="${escapeText(p.birth_date || state.user.user_metadata?.birth_date || '')}"
+                    class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Cidade / Estado (opcional)</label>
+                  <input
+                    type="text"
+                    name="city_state"
+                    placeholder="Ex: Diadema - SP"
+                    value="${escapeText(p.city_state || state.user.user_metadata?.city_state || '')}"
+                    class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Gênero (opcional)</label>
+                  <select name="gender" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500">
+                    <option value="">Prefiro não informar</option>
+                    ${GENDER_OPTIONS.map((g) => `<option value="${escapeText(g)}" ${(p.gender || state.user.user_metadata?.gender || '') === g ? 'selected' : ''}>${escapeText(g)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Estado civil (opcional)</label>
+                  <select name="marital_status" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500">
+                    <option value="">Prefiro não informar</option>
+                    ${MARITAL_OPTIONS.map((m) => `<option value="${escapeText(m)}" ${(p.marital_status || state.user.user_metadata?.marital_status || '') === m ? 'selected' : ''}>${escapeText(m)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Religião / Denominação</label>
+                  <select name="religion" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500">
+                    <option value="">Prefiro não informar</option>
+                    ${RELIGION_OPTIONS.map((r) => `<option value="${escapeText(r)}" ${(p.religion || state.user.user_metadata?.religion || '') === r ? 'selected' : ''}>${escapeText(r)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <label class="flex items-start gap-2.5 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="allow_affinity_matching"
+                  ${(p.allow_affinity_matching ?? state.user.user_metadata?.allow_affinity_matching) ? 'checked' : ''}
+                  class="mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                />
+                <span class="text-xs text-slate-600 leading-relaxed">
+                  Autorizo exibir minhas afinidades no meu perfil público e usá-las para conectar pessoas com valores parecidos na EloLume (posso alterar quando quiser).
+                </span>
+              </label>
             </div>
 
             <div class="grid grid-cols-2 gap-2.5 pt-1">
@@ -573,6 +663,44 @@ export async function mount(stageElement, context) {
                        </div>
                      </div>
                    </div>
+
+                   <div class="pt-4 border-t border-slate-100 space-y-3">
+                     <div class="flex items-center justify-between gap-2 flex-wrap">
+                       <h3 class="text-xs font-bold uppercase tracking-wide text-slate-500">Afinidades e Privacidade (LGPD)</h3>
+                       <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                         (p.allow_affinity_matching ?? state.user.user_metadata?.allow_affinity_matching)
+                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                           : 'bg-slate-100 text-slate-600 border-slate-200'
+                       }">
+                         ${
+                           (p.allow_affinity_matching ?? state.user.user_metadata?.allow_affinity_matching)
+                             ? 'Conexão por afinidades ativa ✓'
+                             : 'Privado (somente você vê)'
+                         }
+                       </span>
+                     </div>
+                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                       <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5">
+                         <div class="text-[11px] text-slate-500">Cidade / Estado</div>
+                         <div class="font-semibold text-slate-800 mt-0.5">${escapeText(p.city_state || state.user.user_metadata?.city_state || 'Não informado')}</div>
+                       </div>
+                       <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5">
+                         <div class="text-[11px] text-slate-500">Gênero</div>
+                         <div class="font-semibold text-slate-800 mt-0.5">${escapeText(p.gender || state.user.user_metadata?.gender || 'Não informado')}</div>
+                       </div>
+                       <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5">
+                         <div class="text-[11px] text-slate-500">Estado civil</div>
+                         <div class="font-semibold text-slate-800 mt-0.5">${escapeText(p.marital_status || state.user.user_metadata?.marital_status || 'Não informado')}</div>
+                       </div>
+                       <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5">
+                         <div class="text-[11px] text-slate-500">Religião / Denominação</div>
+                         <div class="font-semibold text-slate-800 mt-0.5">${escapeText(p.religion || state.user.user_metadata?.religion || 'Não informado')}</div>
+                       </div>
+                     </div>
+                     <p class="text-[11px] text-slate-500">
+                       Data de nascimento: ${(p.birth_date || state.user.user_metadata?.birth_date) ? 'Cadastrada (mantida privada)' : 'Ainda não informada — clique em Editar perfil'}.
+                     </p>
+                   </div>
                  </section>`
               : state.activeTab === 'publicadas'
               ? `<section class="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-4">
@@ -749,6 +877,17 @@ export async function mount(stageElement, context) {
       const cpf = String(fd.get('cpf') || '').trim();
       const bio = String(fd.get('bio') || '').trim();
       const authorArea = String(fd.get('author_area') || '').trim();
+      const birthDate = String(fd.get('birth_date') || '').trim();
+      const gender = String(fd.get('gender') || '').trim();
+      const cityState = String(fd.get('city_state') || '').trim();
+      const maritalStatus = String(fd.get('marital_status') || '').trim();
+      const religion = String(fd.get('religion') || '').trim();
+      const allowAffinityMatching = fd.get('allow_affinity_matching') === 'on';
+
+      if (birthDate && birthDate > getTodayIso()) {
+        showToast('A data de nascimento não pode estar no futuro.', 'error');
+        return;
+      }
 
       if (cpf && !isValidCpf(cpf)) {
         showToast('CPF inválido. Confira os dígitos informados.', 'error');
@@ -784,19 +923,34 @@ export async function mount(stageElement, context) {
           });
         }
 
-        // Salva bio na tabela profiles se a coluna existir; caso contrário, usa fallback local sem quebrar
+        // Salva bio e afinidades na tabela profiles; caso alguma coluna nova ainda não exista, faz fallback sem quebrar
         saveLocalBio(state.user.id, bio);
+        const extendedPayload = {
+          full_name: fullName,
+          bio,
+          birth_date: birthDate || null,
+          gender: gender || null,
+          city_state: cityState || null,
+          marital_status: maritalStatus || null,
+          religion: religion || null,
+          allow_affinity_matching: allowAffinityMatching,
+        };
         try {
-          const updated = await db.updateProfile(state.user.id, {
-            full_name: fullName,
-            bio,
-          });
+          const updated = await db.updateProfile(state.user.id, extendedPayload);
           if (updated) latestProfile = updated;
         } catch {
-          const updated = await db.updateProfile(state.user.id, {
-            full_name: fullName,
-          });
-          if (updated) latestProfile = { ...updated, bio };
+          try {
+            const updated = await db.updateProfile(state.user.id, {
+              full_name: fullName,
+              bio,
+            });
+            if (updated) latestProfile = { ...updated, ...extendedPayload };
+          } catch {
+            const updated = await db.updateProfile(state.user.id, {
+              full_name: fullName,
+            });
+            if (updated) latestProfile = { ...updated, ...extendedPayload };
+          }
         }
 
         let verificationFeedback = '';
