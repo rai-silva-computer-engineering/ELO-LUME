@@ -491,7 +491,7 @@ const ALGO_INFO = {
   },
 };
 
-export function mountTechLabs({ container, initialLab = 'logic', signal }) {
+export function mountTechLabs({ container, initialLab = 'logic', signal, onExit = null }) {
   const initialArray = generateRandomArray(10);
   const labState = {
     activeLab: initialLab === 'sort' ? 'sort' : 'logic',
@@ -939,25 +939,36 @@ export function mountTechLabs({ container, initialLab = 'logic', signal }) {
   function render() {
     container.innerHTML = `
       <div class="space-y-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            data-lab-switch="logic"
-            class="px-4 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-              labState.activeLab === 'logic'
-                ? 'bg-[#F0F8FF] border-[#BFDBFE] text-blue-800'
-                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-            }"
-          >⚡ Simulador de Portas Lógicas & Meio-Somador</button>
-          <button
-            type="button"
-            data-lab-switch="sort"
-            class="px-4 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-              labState.activeLab === 'sort'
-                ? 'bg-[#F0F8FF] border-[#BFDBFE] text-blue-800'
-                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-            }"
-          >📊 Visualizador de Ordenação</button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-lab-switch="logic"
+              class="px-4 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                labState.activeLab === 'logic'
+                  ? 'bg-[#F0F8FF] border-[#BFDBFE] text-blue-800'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+              }"
+            >⚡ Simulador de Portas Lógicas & Meio-Somador</button>
+            <button
+              type="button"
+              data-lab-switch="sort"
+              class="px-4 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                labState.activeLab === 'sort'
+                  ? 'bg-[#F0F8FF] border-[#BFDBFE] text-blue-800'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+              }"
+            >📊 Visualizador de Ordenação</button>
+          </div>
+          ${
+            typeof onExit === 'function'
+              ? `<button
+                  type="button"
+                  data-lab-exit="true"
+                  class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-slate-200 hover:border-rose-200 hover:bg-rose-50 text-slate-700 hover:text-rose-700 transition cursor-pointer"
+                >← Voltar aos Projetos</button>`
+              : ''
+          }
         </div>
 
         ${labState.activeLab === 'logic' ? renderLogicLab() : renderSortLab()}
@@ -999,6 +1010,12 @@ export function mountTechLabs({ container, initialLab = 'logic', signal }) {
   container.addEventListener(
     'click',
     async (e) => {
+      if (e.target.closest('[data-lab-exit]')) {
+        stopPlayback();
+        if (typeof onExit === 'function') onExit();
+        return;
+      }
+
       if (e.target.closest('[data-lab-clear-ai]')) {
         labState.aiAnswer = '';
         render();
