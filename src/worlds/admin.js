@@ -31,8 +31,9 @@ function renderCheckPill(label, value) {
   return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-medium">• ${escapeText(label)}</span>`;
 }
 
-export async function mount({ stage, store, services }) {
-  const { db } = services;
+export async function mount(stage, context = {}) {
+  const { store, services = {} } = context;
+  const db = services.db;
   const controller = new AbortController();
   const { signal } = controller;
 
