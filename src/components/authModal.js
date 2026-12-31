@@ -7,6 +7,19 @@ let showPassword = false;
 let isSubmitting = false;
 let feedback = null; // { type: 'error' | 'success' | 'info', text: string }
 
+const GENDER_OPTIONS = ['Masculino', 'Feminino'];
+const MARITAL_OPTIONS = ['Solteiro(a)', 'Namorando', 'Noivo(a)', 'Casado(a)'];
+const RELIGION_OPTIONS = [
+  'Sem religião',
+  'Católico',
+  'Adventista',
+  'Batista',
+  'Presbiteriano',
+  'Messiânico',
+  'Mórmon',
+  'Outros',
+];
+
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -14,6 +27,35 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function getTodayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function calculateAge(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const birth = new Date(y, m - 1, d);
+  if (
+    Number.isNaN(birth.getTime()) ||
+    birth.getFullYear() !== y ||
+    birth.getMonth() !== m - 1 ||
+    birth.getDate() !== d
+  ) {
+    return null;
+  }
+  const today = new Date();
+  let age = today.getFullYear() - y;
+  const monthDiff = today.getMonth() - (m - 1);
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < d)) {
+    age -= 1;
+  }
+  return age;
 }
 
 function translateAuthError(err) {
@@ -83,6 +125,7 @@ function renderModal() {
   const isLogin = currentMode === 'login';
   const isSignup = currentMode === 'signup';
   const isReset = currentMode === 'reset';
+  const todayIso = getTodayIso();
 
   root.innerHTML = `
     <div
@@ -147,7 +190,7 @@ function renderModal() {
         }
 
         <!-- Formulário -->
-        <form id="elolume-auth-form" class="p-6 space-y-4">
+        <form id="elolume-auth-form" class="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
           ${feedbackHtml}
 
           ${
@@ -162,6 +205,21 @@ function renderModal() {
                      placeholder="Seu nome completo"
                      class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-blue-500"
                    />
+                 </div>
+
+                 <div>
+                   <label class="block text-xs font-medium text-slate-700 mb-1">Data de nascimento *</label>
+                   <input
+                     type="date"
+                     name="birthDate"
+                     required
+                     min="1900-01-01"
+                     max="${todayIso}"
+                     class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-blue-500"
+                   />
+                   <p class="text-[11px] text-slate-500 mt-1">
+                     Obrigatória por lei (LGPD) para proteção de menores e adequação da conta. Fica privada.
+                   </p>
                  </div>`
               : ''
           }
@@ -216,6 +274,78 @@ function renderModal() {
               : ''
           }
 
+          ${
+            isSignup
+              ? `<details id="elolume-signup-affinities" class="rounded-xl border border-slate-200 bg-slate-50/70">
+                   <summary class="px-3.5 py-2.5 cursor-pointer select-none flex items-center justify-between gap-2 text-xs font-semibold text-slate-700">
+                     <span>Afinidades e Perfil (Opcional)</span>
+                     <span class="text-[11px] font-normal text-slate-500">Abrir ▾</span>
+                   </summary>
+                   <div class="px-3.5 pb-3.5 pt-2 border-t border-slate-200/80 space-y-3 bg-white rounded-b-xl">
+                     <p class="text-[11px] text-slate-500 leading-relaxed">
+                       Você pode preencher agora ou depois no seu perfil. Nada aqui trava seu cadastro.
+                     </p>
+
+                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                       <div>
+                         <label class="block text-[11px] font-medium text-slate-700 mb-1">Gênero</label>
+                         <select
+                           name="gender"
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-blue-500"
+                         >
+                           <option value="">Prefiro não informar</option>
+                           ${GENDER_OPTIONS.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('')}
+                         </select>
+                       </div>
+
+                       <div>
+                         <label class="block text-[11px] font-medium text-slate-700 mb-1">Estado civil</label>
+                         <select
+                           name="maritalStatus"
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-blue-500"
+                         >
+                           <option value="">Prefiro não informar</option>
+                           ${MARITAL_OPTIONS.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')}
+                         </select>
+                       </div>
+                     </div>
+
+                     <div>
+                       <label class="block text-[11px] font-medium text-slate-700 mb-1">Cidade / Estado</label>
+                       <input
+                         type="text"
+                         name="cityState"
+                         placeholder="Ex: Diadema - SP"
+                         class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-blue-500"
+                       />
+                     </div>
+
+                     <div>
+                       <label class="block text-[11px] font-medium text-slate-700 mb-1">Religião / Denominação</label>
+                       <select
+                         name="religion"
+                         class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-blue-500"
+                       >
+                         <option value="">Prefiro não informar</option>
+                         ${RELIGION_OPTIONS.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}
+                       </select>
+                     </div>
+
+                     <label class="flex items-start gap-2.5 pt-1 cursor-pointer">
+                       <input
+                         type="checkbox"
+                         name="allowAffinityMatching"
+                         class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                       />
+                       <span class="text-[11px] text-slate-600 leading-relaxed">
+                         Autorizo exibir minhas afinidades no meu perfil público e usá-las para conectar pessoas com valores parecidos na EloLume (posso alterar quando quiser).
+                       </span>
+                     </label>
+                   </div>
+                 </details>`
+              : ''
+          }
+
           <button
             type="submit"
             ${isSubmitting ? 'disabled' : ''}
@@ -254,6 +384,32 @@ function renderModal() {
   `;
 
   bindModalEvents();
+}
+
+function restoreFormValues(values) {
+  if (!modalRoot || !values) return;
+  const setVal = (selector, val) => {
+    const el = modalRoot.querySelector(selector);
+    if (el && val) el.value = val;
+  };
+  setVal('input[name="email"]', values.email);
+  setVal('input[name="fullName"]', values.fullName);
+  setVal('input[name="birthDate"]', values.birthDate);
+  setVal('select[name="gender"]', values.gender);
+  setVal('select[name="maritalStatus"]', values.maritalStatus);
+  setVal('input[name="cityState"]', values.cityState);
+  setVal('select[name="religion"]', values.religion);
+
+  const consentBox = modalRoot.querySelector('input[name="allowAffinityMatching"]');
+  if (consentBox) consentBox.checked = Boolean(values.allowAffinityMatching);
+
+  const details = modalRoot.querySelector('#elolume-signup-affinities');
+  if (
+    details &&
+    (values.gender || values.maritalStatus || values.cityState || values.religion || values.allowAffinityMatching)
+  ) {
+    details.open = true;
+  }
 }
 
 function bindModalEvents() {
@@ -303,22 +459,57 @@ function bindModalEvents() {
       const email = String(fd.get('email') || '').trim();
       const password = String(fd.get('password') || '');
       const fullName = String(fd.get('fullName') || '').trim();
+      const birthDate = String(fd.get('birthDate') || '').trim();
+      const gender = String(fd.get('gender') || '').trim();
+      const maritalStatus = String(fd.get('maritalStatus') || '').trim();
+      const cityState = String(fd.get('cityState') || '').trim();
+      const religion = String(fd.get('religion') || '').trim();
+      const allowAffinityMatching = fd.get('allowAffinityMatching') === 'on';
+
+      const formValues = {
+        email,
+        fullName,
+        birthDate,
+        gender,
+        maritalStatus,
+        cityState,
+        religion,
+        allowAffinityMatching,
+      };
 
       if (!email) {
         feedback = { type: 'error', text: 'Informe seu e-mail para continuar.' };
         renderModal();
+        restoreFormValues(formValues);
         return;
+      }
+
+      if (currentMode === 'signup') {
+        const age = calculateAge(birthDate);
+        if (!birthDate || age === null || age < 0 || age > 125) {
+          feedback = {
+            type: 'error',
+            text: 'Informe uma data de nascimento válida para continuar.',
+          };
+          renderModal();
+          restoreFormValues(formValues);
+          return;
+        }
+        if (age < 13) {
+          feedback = {
+            type: 'error',
+            text: 'Pela LGPD, para criar uma conta sozinho na EloLume é preciso ter pelo menos 13 anos (menores precisam de responsável legal).',
+          };
+          renderModal();
+          restoreFormValues(formValues);
+          return;
+        }
       }
 
       isSubmitting = true;
       feedback = null;
       renderModal();
-
-      // Preservar e-mail digitado no campo enquanto envia
-      const emailInput = modalRoot.querySelector('input[name="email"]');
-      if (emailInput) emailInput.value = email;
-      const nameInput = modalRoot.querySelector('input[name="fullName"]');
-      if (nameInput && fullName) nameInput.value = fullName;
+      restoreFormValues(formValues);
 
       try {
         if (currentMode === 'reset') {
@@ -342,7 +533,14 @@ function bindModalEvents() {
           if (password.length < 6) {
             throw new Error('Password should be at least 6 characters');
           }
-          const data = await signUpWithEmail(email, password, fullName);
+          const data = await signUpWithEmail(email, password, fullName, {
+            birthDate,
+            gender,
+            cityState,
+            maritalStatus,
+            religion,
+            allowAffinityMatching,
+          });
           isSubmitting = false;
           if (data?.session) {
             closeAuthModal();
@@ -373,11 +571,7 @@ function bindModalEvents() {
           text: translateAuthError(err),
         };
         renderModal();
-        // Restaura o e-mail e nome para o usuário não precisar redigitar
-        const restoredEmail = modalRoot.querySelector('input[name="email"]');
-        if (restoredEmail) restoredEmail.value = email;
-        const restoredName = modalRoot.querySelector('input[name="fullName"]');
-        if (restoredName && fullName) restoredName.value = fullName;
+        restoreFormValues(formValues);
       }
     });
   }
