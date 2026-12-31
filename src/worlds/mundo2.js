@@ -483,13 +483,48 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
     inputText: '',
     sending: false,
     copiedCode: false,
+    simulatingFlow: false,
+    flowTimer: null,
+    removedIndex: null,
   };
 
   let closed = false;
 
+  function stopFlow() {
+    if (xrayState.flowTimer) {
+      clearInterval(xrayState.flowTimer);
+      xrayState.flowTimer = null;
+    }
+    xrayState.simulatingFlow = false;
+  }
+
+  function startFlow() {
+    stopFlow();
+    xrayState.removedIndex = null;
+    xrayState.simulatingFlow = true;
+    xrayState.activeIndex = 0;
+    xrayState.copiedCode = false;
+    renderXray();
+    xrayState.flowTimer = setInterval(() => {
+      if (closed || signal.aborted) {
+        stopFlow();
+        return;
+      }
+      if (xrayState.activeIndex >= blocks.length - 1) {
+        stopFlow();
+        renderXray();
+        return;
+      }
+      xrayState.activeIndex += 1;
+      xrayState.copiedCode = false;
+      renderXray();
+    }, 1200);
+  }
+
   function cleanup() {
     if (closed) return;
     closed = true;
+    stopFlow();
     controller.abort();
     document.body.style.overflow = prevBodyOverflow;
     overlay.remove();
@@ -526,29 +561,48 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
 
   function renderBlockCard(block, idx) {
     const isActive = idx === xrayState.activeIndex;
+    const isRemoved = xrayState.removedIndex === idx;
+    const isAffected = xrayState.removedIndex !== null && idx > xrayState.removedIndex;
+
+    const cardClass = isRemoved
+      ? 'bg-rose-50/90 border-dashed border-rose-500 ring-2 ring-rose-500/20 opacity-90'
+      : isAffected
+      ? 'bg-amber-50/80 border-amber-400 shadow-sm'
+      : isActive
+      ? 'bg-[#F0F8FF] border-blue-600 ring-2 ring-blue-500/20 shadow-md'
+      : 'bg-white border-slate-200 hover:border-blue-300 hover:bg-slate-50/70 shadow-sm';
+
+    const iconClass = isRemoved
+      ? 'bg-rose-600 text-white'
+      : isAffected
+      ? 'bg-amber-500 text-white'
+      : isActive
+      ? 'bg-blue-600 text-white'
+      : 'bg-slate-100 text-slate-600';
+
+    const statusBadge = isRemoved
+      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">✕ Removido</span>`
+      : isAffected
+      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">⚠ Afetado</span>`
+      : isActive
+      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">${xrayState.simulatingFlow ? '⚡ Fluxo ativo' : '✓ Selecionado'}</span>`
+      : `<span class="text-[10px] font-semibold text-slate-400">Bloco ${block.step}</span>`;
+
     return `
       <button
         type="button"
         data-xray-block="${idx}"
-        class="w-full text-left rounded-2xl p-3.5 transition cursor-pointer border ${
-          isActive
-            ? 'bg-[#F0F8FF] border-blue-600 ring-2 ring-blue-500/20 shadow-md'
-            : 'bg-white border-slate-200 hover:border-blue-300 hover:bg-slate-50/70 shadow-sm'
-        }"
+        class="w-full text-left rounded-2xl p-3.5 transition cursor-pointer border ${cardClass}"
       >
         <div class="flex items-center justify-between gap-2 mb-2 pointer-events-none">
-          <span class="w-7 h-7 rounded-lg flex items-center justify-center ${
-            isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-          }">
+          <span class="w-7 h-7 rounded-lg flex items-center justify-center ${iconClass}">
             ${getBlockIcon(block.icon)}
           </span>
-          ${
-            isActive
-              ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">✓ Selecionado</span>`
-              : `<span class="text-[10px] font-semibold text-slate-400">Bloco ${block.step}</span>`
-          }
+          ${statusBadge}
         </div>
-        <div class="text-xs sm:text-sm font-bold text-slate-900 leading-snug pointer-events-none">
+        <div class="text-xs sm:text-sm font-bold leading-snug pointer-events-none ${
+          isRemoved ? 'text-rose-900 line-through' : 'text-slate-900'
+        }">
           ${block.step}. ${escapeText(block.title)}
         </div>
         <div class="text-[11px] text-slate-500 mt-1 leading-relaxed pointer-events-none">
@@ -741,15 +795,47 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
         <!-- Esquerda: Mapa Vivo da Arquitetura + Código (scroll próprio) -->
         <section class="min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200">
           <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-sm sm:text-base font-bold text-slate-900">Mapa Vivo da Arquitetura</h2>
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Interativo
-              </span>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  id="xray-toggle-flow-btn"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                    xrayState.simulatingFlow
+                      ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
+                      : 'bg-[#F0F8FF] hover:bg-blue-100 border-[#BFDBFE] text-blue-800'
+                  }"
+                >${xrayState.simulatingFlow ? '⏹ Parar fluxo' : '▶ Simular fluxo'}</button>
+                <button
+                  type="button"
+                  id="xray-toggle-remove-btn"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                    xrayState.removedIndex !== null
+                      ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white shadow-sm'
+                      : 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-700'
+                  }"
+                >${xrayState.removedIndex !== null ? '↺ Restaurar bloco' : '⚠ Simular remoção'}</button>
+              </div>
             </div>
 
-            <div class="rounded-xl bg-[#F8FBFF] border border-slate-200/80 p-3.5 sm:p-4">
+            <div class="rounded-xl bg-[#F8FBFF] border border-slate-200/80 p-3.5 sm:p-4 space-y-3">
               ${renderArchitectureDiagram()}
+              ${
+                xrayState.removedIndex !== null
+                  ? `<div class="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 flex flex-wrap items-start justify-between gap-2 text-xs text-rose-900">
+                      <div class="space-y-0.5 min-w-0 flex-1">
+                        <div class="font-bold">⚠ Simulação de falha — Bloco ${(blocks[xrayState.removedIndex] || activeBlock).step} removido:</div>
+                        <p class="text-rose-800 leading-relaxed">${escapeText((blocks[xrayState.removedIndex] || activeBlock).what_breaks)}</p>
+                      </div>
+                      <button
+                        type="button"
+                        id="xray-restore-inline-btn"
+                        class="px-2.5 py-1 rounded-lg bg-white border border-rose-200 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold shrink-0 cursor-pointer"
+                      >↺ Restaurar</button>
+                    </div>`
+                  : ''
+              }
             </div>
 
             <!-- Trecho principal de código do bloco ativo (sem botão Minimizar: apenas linguagem + Copiar) -->
@@ -939,10 +1025,36 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
       const target = e.target;
       if (!target || typeof target.closest !== 'function') return;
 
+      if (target.closest('#xray-toggle-flow-btn')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (xrayState.simulatingFlow) {
+          stopFlow();
+          renderXray();
+        } else {
+          startFlow();
+        }
+        return;
+      }
+
+      if (target.closest('#xray-toggle-remove-btn') || target.closest('#xray-restore-inline-btn')) {
+        e.preventDefault();
+        e.stopPropagation();
+        stopFlow();
+        if (xrayState.removedIndex !== null) {
+          xrayState.removedIndex = null;
+        } else {
+          xrayState.removedIndex = xrayState.activeIndex;
+        }
+        renderXray();
+        return;
+      }
+
       const blockBtn = target.closest('[data-xray-block]');
       if (blockBtn) {
         e.preventDefault();
         e.stopPropagation();
+        stopFlow();
         const nextIdx = Number(blockBtn.getAttribute('data-xray-block'));
         if (Number.isInteger(nextIdx) && nextIdx >= 0 && nextIdx < blocks.length) {
           xrayState.activeIndex = nextIdx;
@@ -995,8 +1107,15 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
       if (target.closest('#xray-editorial-bridge')) {
         e.preventDefault();
         e.stopPropagation();
+        const activeBlock = blocks[xrayState.activeIndex] || blocks[0];
+        const topic = String(activeBlock?.editorial_topic || '').trim();
         cleanup();
         navigate('/editorial');
+        if (topic) {
+          setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('elolume:editorial-search', { detail: { query: topic } }));
+          }, 140);
+        }
         return;
       }
 
