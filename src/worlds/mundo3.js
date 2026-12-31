@@ -52,17 +52,35 @@ export function mount(container) {
 
   function render() {
     container.innerHTML = `
-      <section class="space-y-6">
-        <div>
-          <span class="text-xs uppercase tracking-wider text-emerald-400 font-semibold">Mundo Educação</span>
-          <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Trilhas & Produtos Educacionais</h1>
-          <p class="text-sm text-slate-400 mt-1">Crie produtos educacionais, acompanhe etapas concluídas e evolua sua jornada.</p>
-        </div>
+      <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <header class="rounded-2xl bg-gradient-to-r from-[#ECFDF5] to-[#F0FDF4] border border-emerald-200/80 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+          <div class="space-y-1 min-w-0">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-700 text-[11px] font-bold uppercase tracking-wider">
+              Mundo Educação
+            </span>
+            <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Trilhas & Produtos Educacionais</h1>
+            <p class="text-xs sm:text-sm text-slate-600">Crie trilhas de estudo, marque etapas concluídas e acompanhe sua evolução na prática.</p>
+          </div>
+        </header>
 
-        <form id="edu-form" class="p-5 rounded-2xl border border-slate-800 bg-lume-card grid grid-cols-1 md:grid-cols-12 gap-3">
-          <input id="edu-title" type="text" required placeholder="Nome do novo produto ou trilha educacional..." class="md:col-span-6 rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
-          <input id="edu-category" type="text" placeholder="Categoria (ex.: Curso, Mentoria, Guia)" class="md:col-span-4 rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
-          <button type="submit" class="md:col-span-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm px-4 py-2 transition">+ Criar</button>
+        <form id="edu-form" class="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white shadow-sm grid grid-cols-1 md:grid-cols-12 gap-3">
+          <input
+            id="edu-title"
+            type="text"
+            required
+            placeholder="Nome da nova trilha ou produto educacional..."
+            class="md:col-span-6 rounded-xl bg-slate-50 focus:bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+          />
+          <input
+            id="edu-category"
+            type="text"
+            placeholder="Categoria (ex.: Curso, Mentoria, Guia)"
+            class="md:col-span-4 rounded-xl bg-slate-50 focus:bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+          />
+          <button
+            type="submit"
+            class="md:col-span-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm px-4 py-2.5 shadow-sm transition cursor-pointer"
+          >+ Criar</button>
         </form>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -70,26 +88,36 @@ export function mount(container) {
             .map((prod) => {
               const pct = calcPercent(prod.modules);
               return `
-              <article class="p-5 rounded-2xl border border-slate-800 bg-lume-card space-y-4">
+              <article class="p-5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-emerald-300 transition space-y-4">
                 <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <span class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${escapeText(prod.category)}</span>
-                    <h2 class="text-lg font-bold text-white mt-2">${escapeText(prod.title)}</h2>
+                  <div class="min-w-0">
+                    <span class="inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      ${escapeText(prod.category)}
+                    </span>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900 mt-2">${escapeText(prod.title)}</h2>
                   </div>
-                  <span class="text-sm font-bold text-emerald-300">${pct}%</span>
+                  <span class="text-sm font-extrabold text-emerald-700 shrink-0">${pct}%</span>
                 </div>
 
-                <div class="h-2 rounded-full bg-slate-900 overflow-hidden">
-                  <div class="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300" style="width: ${pct}%"></div>
+                <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: ${pct}%"></div>
                 </div>
 
-                <ul class="space-y-2">
+                <ul class="space-y-2.5">
                   ${prod.modules
                     .map(
                       (mod) => `
                     <li>
-                      <label class="flex items-center gap-2.5 text-sm cursor-pointer ${mod.done ? 'text-slate-400 line-through' : 'text-slate-200'}">
-                        <input type="checkbox" data-prod="${prod.id}" data-mod="${mod.id}" ${mod.done ? 'checked' : ''} class="rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-400" />
+                      <label class="flex items-center gap-2.5 text-sm cursor-pointer ${
+                        mod.done ? 'text-slate-400 line-through' : 'text-slate-700 hover:text-slate-900'
+                      }">
+                        <input
+                          type="checkbox"
+                          data-prod="${escapeText(prod.id)}"
+                          data-mod="${escapeText(mod.id)}"
+                          ${mod.done ? 'checked' : ''}
+                          class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                        />
                         <span>${escapeText(mod.label)}</span>
                       </label>
                     </li>`
@@ -140,7 +168,7 @@ export function mount(container) {
         ],
       });
       save();
-      showToast('Produto educacional criado!', 'success');
+      showToast('Trilha educacional criada!', 'success');
       render();
     },
     { signal }
