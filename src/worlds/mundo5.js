@@ -54,58 +54,78 @@ export function mount(container) {
     const filtered = videos.filter((v) => activeTopic === 'Todos' || v.topic === activeTopic);
 
     container.innerHTML = `
-      <section class="space-y-6">
-        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <span class="text-xs uppercase tracking-wider text-amber-400 font-semibold">Mundo Vídeos</span>
-            <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Aulas, Palestras & Audiovisual</h1>
-            <p class="text-sm text-slate-400 mt-1">Organize sua fila de aulas e marque o que já foi concluído.</p>
+      <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <header class="rounded-2xl bg-gradient-to-r from-[#FFF1F2] to-[#FFF7ED] border border-rose-200/80 p-5 sm:p-6 flex flex-wrap items-end justify-between gap-4">
+          <div class="space-y-1">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white border border-rose-200 text-rose-700 text-[11px] font-bold uppercase tracking-wider">
+              Mundo Vídeos
+            </span>
+            <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Aulas, Palestras & Audiovisual</h1>
+            <p class="text-xs sm:text-sm text-slate-600">Organize sua fila de aulas e marque o que já foi concluído.</p>
           </div>
           <div class="flex flex-wrap gap-2">
             ${topics
               .map((t) => {
                 const active = t === activeTopic;
-                return `<button type="button" data-topic="${escapeText(t)}" class="px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                return `<button type="button" data-topic="${escapeText(t)}" class="px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
                   active
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-400/60'
-                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                 }">${escapeText(t)}</button>`;
               })
               .join('')}
           </div>
-        </div>
+        </header>
 
-        <form id="video-form" class="p-5 rounded-2xl border border-slate-800 bg-lume-card grid grid-cols-1 md:grid-cols-12 gap-3">
-          <input id="video-title" type="text" required placeholder="Título da aula ou vídeo..." class="md:col-span-5 rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400" />
-          <select id="video-topic" class="md:col-span-2 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-amber-400">
+        <form id="video-form" class="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white shadow-sm grid grid-cols-1 md:grid-cols-12 gap-3">
+          <input
+            id="video-title"
+            type="text"
+            required
+            placeholder="Título da aula ou vídeo..."
+            class="md:col-span-5 rounded-xl bg-slate-50 focus:bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
+          />
+          <select
+            id="video-topic"
+            class="md:col-span-2 rounded-xl bg-slate-50 focus:bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-rose-500"
+          >
             <option value="Engenharia">Engenharia</option>
             <option value="Banco de Dados">Banco de Dados</option>
             <option value="Estudos">Estudos</option>
             <option value="IA">IA</option>
           </select>
-          <input id="video-desc" type="text" required placeholder="Resumo rápido do conteúdo..." class="md:col-span-3 rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400" />
-          <button type="submit" class="md:col-span-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm px-4 py-2 transition">+ Adicionar</button>
+          <input
+            id="video-desc"
+            type="text"
+            required
+            placeholder="Resumo rápido do conteúdo..."
+            class="md:col-span-3 rounded-xl bg-slate-50 focus:bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
+          />
+          <button
+            type="submit"
+            class="md:col-span-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm px-4 py-2.5 shadow-sm transition cursor-pointer"
+          >+ Adicionar</button>
         </form>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           ${filtered
             .map(
               (vid) => `
-            <article class="rounded-2xl border border-slate-800 bg-lume-card overflow-hidden flex flex-col justify-between">
-              <div class="h-32 bg-gradient-to-br from-amber-500/20 via-slate-900 to-cyan-500/10 flex items-center justify-center relative border-b border-slate-800">
-                <span class="w-12 h-12 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 text-lg">▶</span>
-                <span class="absolute bottom-2 right-3 text-[11px] px-2 py-0.5 rounded bg-slate-950/80 text-slate-300">${escapeText(vid.duration)}</span>
+            <article class="rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-rose-300 transition overflow-hidden flex flex-col justify-between">
+              <div class="h-32 bg-gradient-to-br from-rose-50 via-orange-50 to-amber-50 flex items-center justify-center relative border-b border-slate-100">
+                <span class="w-12 h-12 rounded-full bg-white border border-rose-200 shadow-sm flex items-center justify-center text-rose-600 text-lg">▶</span>
+                <span class="absolute bottom-2.5 right-3 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white/90 border border-slate-200 text-slate-700">${escapeText(vid.duration)}</span>
               </div>
               <div class="p-4 flex-1 flex flex-col justify-between gap-4">
                 <div>
-                  <span class="text-[11px] text-amber-300 font-medium">${escapeText(vid.topic)}</span>
-                  <h2 class="text-base font-bold text-white mt-1">${escapeText(vid.title)}</h2>
-                  <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">${escapeText(vid.description)}</p>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-semibold">${escapeText(vid.topic)}</span>
+                  <h2 class="text-base font-bold text-slate-900 mt-2 leading-snug">${escapeText(vid.title)}</h2>
+                  <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">${escapeText(vid.description)}</p>
                 </div>
-                <button type="button" data-toggle-watched="${vid.id}" class="w-full py-2 rounded-xl text-xs font-semibold border transition ${
+                <button type="button" data-toggle-watched="${escapeText(vid.id)}" class="w-full py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                   vid.watched
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-amber-400'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300 hover:bg-rose-50/40'
                 }">
                   ${vid.watched ? '✓ Assistido' : 'Marcar como assistido'}
                 </button>
