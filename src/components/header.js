@@ -3,6 +3,7 @@ import { escapeText } from '../core/sanitize.js';
 import { openAuthModal } from './authModal.js';
 import { showToast } from './toast.js';
 import { VISUAL_ASSETS } from '../assets/visualAssets.js';
+import { db } from '../services/db.js';
 
 function getInitials(name) {
   const parts = String(name || 'EL').trim().split(/\s+/).filter(Boolean);
@@ -35,8 +36,72 @@ function formatBreadcrumbHtml(breadcrumb, currentRoute) {
     .join('');
 }
 
+function formatNotifTime(iso) {
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso));
+  } catch {
+    return '';
+  }
+}
+
 export function initHeader(container, store) {
   if (!container) return;
+
+  let notifOpen = false;
+  let notifItems = [];
+  let notifLoading = false;
+  let lastNotifUserId = null;
+
+  async function refreshUnreadCount() {
+    const user = store.getState().user;
+    if (!user) return;
+    try {
+      const count = await db.fetchUnreadNotificationsCount(user.id);
+      if (Number(store.getState().unreadNotifications || 0) !== count) {
+        store.setState({ unreadNotifications: count });
+      }
+    } catch (_) {}
+  }
+
+  async function openNotifPopover() {
+    const user = store.getState().user;
+    if (!user) {
+      openAuthModal('login');
+      return;
+    }
+    notifOpen = !notifOpen;
+    if (!notifOpen) {
+      render(store.getState());
+      return;
+    }
+    notifLoading = true;
+    render(store.getState());
+    try {
+      notifItems = await db.listNotifications(user.id, 20);
+      const unread = notifItems.filter((n) => !n.is_read).length;
+      store.setState({ unreadNotifications: unread });
+    } catch {
+      notifItems = [];
+    } finally {
+      notifLoading = false;
+      render(store.getState());
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!notifOpen) return;
+    if (!e.target.closest('#header-notif-wrap')) {
+      notifOpen = false;
+      render(store.getState());
+    }
+  });
+
+  setInterval(refreshUnreadCount, 30000);
 
   // Atalho ⌘K / Ctrl+K para focar a busca global
   window.addEventListener('keydown', (e) => {
@@ -75,6 +140,14 @@ export function initHeader(container, store) {
     const isEditorial = Boolean(currentRoute && currentRoute.startsWith('/editorial'));
     const isTecnologia = Boolean(currentRoute && currentRoute.startsWith('/tecnologia'));
     const isUniverso = !currentRoute || currentRoute === '/';
+    if (user?.id && user.id !== lastNotifUserId) {
+      lastNotifUserId = user.id;
+      refreshUnreadCount();
+    } else if (!user) {
+      lastNotifUserId = null;
+      notifOpen = false;
+      notifItems = [];
+    }
     const hasUnread = Number(unreadNotifications || 0) > 0;
     const displayName =
       profile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Conta';
@@ -172,6 +245,7 @@ export function initHeader(container, store) {
             />
           </button>
 
+          <div id="header-notif-wrap" class="relative">
           <button
             type="button"
             id="header-notif-btn"
@@ -189,6 +263,65 @@ export function initHeader(container, store) {
                 : ''
             }
           </button>
+          ${
+            notifOpen
+              ? `
+            <div class="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white border border-slate-200 shadow-xl z-[90] overflow-hidden">
+              <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
+                <span class="text-xs font-bold text-slate-900">Notificações</span>
+                ${
+                  notifItems.some((n) => !n.is_read)
+                    ? `<button type="button" id="header-notif-read-all" class="text-[11px] font-semibold text-violet-700 hover:underline cursor-pointer">Marcar todas como lidas</button>`
+                    : ''
+                }
+              </div>
+              <div class="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                ${
+                  notifLoading
+                    ? `<p class="p-4 text-xs text-slate-400 text-center">Carregando...</p>`
+                    : notifItems.length === 0
+                    ? `<p class="p-5 text-xs text-slate-400 text-center">Nenhuma notificação nova no momento.</p>`
+                    : notifItems
+                        .map((n) => {
+                          const icon =
+                            n.type === 'dm'
+                              ? '💬'
+                              : n.type === 'solution'
+                              ? '✅'
+                              : n.type === 'follow'
+                              ? '👥'
+                              : '💡';
+                          return `
+                            <button
+                              type="button"
+                              data-notif-item="${escapeText(n.id)}"
+                              data-notif-link="${escapeText(n.link_url || '/social')}"
+                              class="w-full px-4 py-3 text-left hover:bg-slate-50 transition flex items-start gap-2.5 cursor-pointer ${
+                                n.is_read ? 'opacity-70' : 'bg-[#F5F3FF]/45'
+                              }"
+                            >
+                              <span class="text-sm shrink-0 mt-0.5">${icon}</span>
+                              <div class="min-w-0 flex-1">
+                                <p class="text-xs font-bold text-slate-900 leading-snug">${escapeText(n.title || 'Nova atualização')}</p>
+                                ${
+                                  n.body
+                                    ? `<p class="text-[11px] text-slate-600 line-clamp-2 mt-0.5">${escapeText(n.body)}</p>`
+                                    : ''
+                                }
+                                <p class="text-[10px] text-slate-400 mt-1">${escapeText(formatNotifTime(n.created_at))}</p>
+                              </div>
+                              ${!n.is_read ? `<span class="w-2 h-2 rounded-full bg-violet-600 shrink-0 mt-1.5"></span>` : ''}
+                            </button>
+                          `;
+                        })
+                        .join('')
+                }
+              </div>
+            </div>
+          `
+              : ''
+          }
+          </div>
 
           ${
             user
@@ -236,13 +369,39 @@ export function initHeader(container, store) {
       });
     });
 
-    container.querySelector('#header-notif-btn')?.addEventListener('click', () => {
-      showToast(
-        hasUnread
-          ? `Você tem ${unreadNotifications} notificação(ões) não lida(s).`
-          : 'Nenhuma notificação nova no momento.',
-        'info'
-      );
+    container.querySelector('#header-notif-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openNotifPopover();
+    });
+
+    container.querySelector('#header-notif-read-all')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const u = store.getState().user;
+      if (!u || typeof db.markAllNotificationsRead !== 'function') return;
+      try {
+        await db.markAllNotificationsRead(u.id);
+        notifItems = notifItems.map((n) => ({ ...n, is_read: true }));
+        store.setState({ unreadNotifications: 0 });
+        render(store.getState());
+      } catch (_) {}
+    });
+
+    container.querySelectorAll('[data-notif-item]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-notif-item');
+        const link = btn.getAttribute('data-notif-link') || '/social';
+        notifOpen = false;
+        const target = notifItems.find((n) => n.id === id);
+        if (target && !target.is_read) {
+          target.is_read = true;
+          db.markNotificationRead(id).catch(() => {});
+          const unread = notifItems.filter((n) => !n.is_read).length;
+          store.setState({ unreadNotifications: unread });
+        }
+        render(store.getState());
+        navigate(link);
+      });
     });
 
     container.querySelector('#header-profile-btn')?.addEventListener('click', () => {
