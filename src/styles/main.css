@@ -247,3 +247,48 @@ body.elolume-editor-lock #app-header {
   border: 1px solid #fde68a;
   box-shadow: 0 8px 24px rgba(217, 119, 6, 0.06);
 }
+
+/* =========================================================
+   Mundo Tecnologia — Assinatura 10% Azul-Gelo & Trava Raio-X (100dvh)
+   ========================================================= */
+.tech-hero-banner {
+  background: linear-gradient(118deg, #f8fbff 0%, #f0f8ff 100%);
+  border: 1px solid #bfdbfe;
+  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.06);
+}
+
+html.elolume-xray-lock,
+body.elolume-xray-lock,
+html.elolume-xray-lock #elolume-app,
+body.elolume-xray-lock #elolume-app,
+html.elolume-xray-lock #app-shell,
+body.elolume-xray-lock #app-shell,
+html.elolume-xray-lock #app-main,
+body.elolume-xray-lock #app-main,
+html.elolume-xray-lock #app-content,
+body.elolume-xray-lock #app-content,
+html.elolume-xray-lock #world-stage,
+body.elolume-xray-lock #world-stage,
+#world-stage.is-xray-stage {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  max-width: none !important;
+}
+
+html.elolume-xray-lock #app-header,
+body.elolume-xray-lock #app-header {
+  display: none !important;
+}
+
+#elolume-tech-xray {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
