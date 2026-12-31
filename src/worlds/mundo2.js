@@ -1260,9 +1260,12 @@ export async function mount(stage, context = {}) {
         // Hub permanece montado intacto por baixo — volta instantânea sem recarregar!
       },
       onOpenLab: (demoUrl) => {
+        const nextLab = String(demoUrl || '').includes('lab=sort') ? 'sort' : 'logic';
         state.tab = 'lab';
-        state.activeLab = String(demoUrl || '').includes('lab=sort') ? 'sort' : 'logic';
+        state.activeLab = nextLab;
+        window.history.pushState({}, '', `/tecnologia?tab=lab&lab=${nextLab}`);
         render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       },
     });
   }
@@ -1943,10 +1946,33 @@ export async function mount(stage, context = {}) {
           container: labRoot,
           initialLab: state.activeLab,
           signal,
+          onExit: () => {
+            state.tab = 'projetos';
+            window.history.replaceState({}, '', '/tecnologia');
+            render();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
         });
       }
     }
   }
+
+  window.addEventListener(
+    'popstate',
+    () => {
+      if (window.location.pathname !== '/tecnologia') return;
+      const qp = getQueryParams();
+      if (qp.view === 'xray') return;
+      const nextTab = ['projetos', 'lab', 'desafios'].includes(qp.tab) ? qp.tab : 'projetos';
+      const nextLab = qp.lab === 'sort' ? 'sort' : 'logic';
+      if (state.tab !== nextTab || state.activeLab !== nextLab) {
+        state.tab = nextTab;
+        state.activeLab = nextLab;
+        render();
+      }
+    },
+    { signal }
+  );
 
   document.addEventListener(
     'input',
@@ -2033,7 +2059,17 @@ export async function mount(stage, context = {}) {
 
       const tabBtn = e.target.closest('[data-tech-tab]');
       if (tabBtn) {
-        state.tab = tabBtn.getAttribute('data-tech-tab');
+        const nextTab = tabBtn.getAttribute('data-tech-tab');
+        state.tab = nextTab;
+        const nextUrl =
+          nextTab === 'lab'
+            ? `/tecnologia?tab=lab&lab=${state.activeLab}`
+            : nextTab === 'desafios'
+            ? '/tecnologia?tab=desafios'
+            : '/tecnologia';
+        if (window.location.pathname + window.location.search !== nextUrl) {
+          window.history.pushState({}, '', nextUrl);
+        }
         render();
         return;
       }
@@ -2208,9 +2244,12 @@ export async function mount(stage, context = {}) {
       const labBtn = e.target.closest('[data-tech-open-lab]');
       if (labBtn) {
         const url = labBtn.getAttribute('data-tech-open-lab') || '';
+        const nextLab = url.includes('lab=sort') ? 'sort' : 'logic';
         state.tab = 'lab';
-        state.activeLab = url.includes('lab=sort') ? 'sort' : 'logic';
+        state.activeLab = nextLab;
+        window.history.pushState({}, '', `/tecnologia?tab=lab&lab=${nextLab}`);
         render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
 
