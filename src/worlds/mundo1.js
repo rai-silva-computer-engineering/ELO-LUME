@@ -1245,6 +1245,9 @@ export async function mount(stageElement, { store, services } = {}) {
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            <button data-action="ask-author-social" class="px-3.5 py-1.5 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-semibold transition cursor-pointer">
+              🆘 Travei aqui / Perguntar ao autor
+            </button>
             <button data-action="toggle-pdf-fullscreen" class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium border border-slate-200 transition">
               ${pdfFullscreen ? 'Sair da Tela Cheia' : 'Tela Cheia'}
             </button>
@@ -1515,11 +1518,16 @@ export async function mount(stageElement, { store, services } = {}) {
                 : ''
             }
           </div>
-          ${
-            currentIndex >= 0
-              ? `<button data-action="reader-jump" data-index="-1" class="text-xs text-amber-700 hover:text-amber-800 underline underline-offset-4">Ver Capa & Sumário</button>`
-              : ''
-          }
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button data-action="ask-author-social" class="px-3.5 py-1.5 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-semibold transition cursor-pointer">
+              🆘 Travei aqui / Perguntar ao autor
+            </button>
+            ${
+              currentIndex >= 0
+                ? `<button data-action="reader-jump" data-index="-1" class="text-xs text-amber-700 hover:text-amber-800 underline underline-offset-4">Ver Capa & Sumário</button>`
+                : ''
+            }
+          </div>
         </div>
 
         ${bodyHtml}
@@ -4273,6 +4281,33 @@ export async function mount(stageElement, { store, services } = {}) {
         state.readerMode = null;
         pushEditorialHistory();
         render();
+        return;
+      }
+
+      if (action === 'ask-author-social' && state.readerMode) {
+        const { book, flatPages, currentIndex, pdfPage } = state.readerMode;
+        const authorName = getAuthorDisplayName(book);
+        let subtitle = 'Capa / Sumário';
+        if (book.source_type === 'pdf') {
+          subtitle = `Página ${pdfPage || 1} do PDF`;
+        } else if (currentIndex >= 0 && Array.isArray(flatPages) && flatPages[currentIndex]) {
+          const curr = flatPages[currentIndex];
+          const chapTitle = curr.chapter?.title ? `Capítulo: ${curr.chapter.title}` : '';
+          const pageNum = `Página ${currentIndex + 1}`;
+          subtitle = chapTitle ? `${chapTitle} (${pageNum})` : pageNum;
+        }
+        const params = new URLSearchParams({
+          type: 'duvida',
+          world: 'editorial',
+          niche: 'livros',
+          refType: 'book',
+          refId: String(book.id || ''),
+          refTitle: String(book.title || 'Livro da Biblioteca Viva'),
+          refSubtitle: subtitle,
+          refUrl: `/editorial?book=${encodeURIComponent(book.id || '')}`,
+          mention: authorName || '',
+        });
+        navigate(`/social?${params.toString()}`);
         return;
       }
 
