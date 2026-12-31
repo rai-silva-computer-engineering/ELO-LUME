@@ -226,6 +226,20 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     { signal }
   );
 
+  window.addEventListener(
+    'popstate',
+    () => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('view') !== 'xray') {
+        cleanup();
+        if (typeof onBack === 'function') {
+          onBack(false);
+        }
+      }
+    },
+    { signal }
+  );
+
   function renderBlockCard(block, idx) {
     const isActive = idx === xrayState.activeIndex;
     return `
@@ -385,15 +399,15 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
 
     stage.innerHTML = `
       <div id="elolume-tech-xray" class="bg-[#F7F8FA] text-slate-900">
-        <!-- Barra superior fina azul-gelo -->
-        <header class="shrink-0 bg-[#F0F8FF] border-b border-[#BFDBFE] px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <!-- Barra superior fina azul-gelo (sem quebra de linha, botões de alto contraste) -->
+        <header class="shrink-0 bg-[#F0F8FF] border-b border-[#BFDBFE] px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3">
           <div class="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               id="xray-back-btn"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 hover:border-blue-400 text-slate-800 text-xs font-semibold shadow-sm transition cursor-pointer shrink-0"
-            >← Voltar para Tecnologia</button>
-            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#BFDBFE] text-blue-700 text-[11px] font-bold shrink-0">
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition cursor-pointer shrink-0"
+            >← Voltar</button>
+            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#BFDBFE] text-blue-700 text-[11px] font-bold shrink-0">
               ⚡ Raio-X Vivo
             </span>
             <h1 class="text-sm sm:text-base font-extrabold text-slate-900 truncate">
@@ -401,10 +415,10 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
             </h1>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-2 shrink-0">
             ${
               stackList.length > 0
-                ? `<div class="hidden xl:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#BFDBFE] text-[11px] font-medium text-slate-600">
+                ? `<div class="hidden 2xl:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#BFDBFE] text-[11px] font-medium text-slate-600">
                     ${stackList.map((s) => escapeText(s)).join(' • ')}
                   </div>`
                 : ''
@@ -414,7 +428,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
                 ? `<button
                     type="button"
                     id="xray-open-lab-btn"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer shrink-0"
                   >🧪 Testar Lab</button>`
                 : ''
             }
@@ -425,15 +439,15 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
                     target="_blank"
                     rel="noopener noreferrer"
                     data-external-link="true"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition"
-                  >Ver no GitHub ↗</a>`
+                    class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition shrink-0"
+                  >GitHub ↗</a>`
                 : ''
             }
             <button
               type="button"
               id="xray-close-btn"
               title="Fechar Raio-X Vivo (Esc)"
-              class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-700 text-xs font-semibold shadow-sm transition cursor-pointer shrink-0"
+              class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 text-xs font-bold shadow-sm transition cursor-pointer shrink-0"
             >✕ Fechar</button>
           </div>
         </header>
@@ -475,7 +489,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
                             type="button"
                             id="xray-toggle-code-btn"
                             class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-semibold transition cursor-pointer"
-                          >✕ Ocultar</button>
+                          >Minimizar</button>
                         </div>
                       </div>
                       <pre class="p-4 text-xs font-mono text-sky-100 overflow-x-auto leading-relaxed"><code>${escapeText(activeBlock.code_snippet)}</code></pre>
@@ -486,7 +500,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
                         type="button"
                         id="xray-toggle-code-btn"
                         class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition cursor-pointer shrink-0"
-                      >&lt;/&gt; Mostrar código</button>
+                      >&lt;/&gt; Expandir código</button>
                     </div>`
               }
             </div>
@@ -869,10 +883,12 @@ export async function mount(stage, context = {}) {
       stage,
       store,
       project,
-      onBack: () => {
+      onBack: (shouldPushUrl = true) => {
         state.activeXrayProject = null;
         state.xrayCleanup = null;
-        window.history.pushState({}, '', '/tecnologia');
+        if (shouldPushUrl) {
+          window.history.pushState({}, '', '/tecnologia');
+        }
         render();
       },
     });
