@@ -81,6 +81,7 @@ export async function mount(stageElement, context) {
     activeTab: ['sobre', 'publicadas', 'salvos'].includes(initialTab) ? initialTab : 'sobre',
     publishedBooks: [],
     savedBooks: [],
+    techProjects: [],
     loadingBooks: false,
     showEditModal: false,
     editTrack: 'tecnico',
@@ -109,10 +110,13 @@ export async function mount(stageElement, context) {
     state.loadingBooks = true;
     render();
     try {
-      const [freshProfile, myBooks, savedBooks] = await Promise.all([
+      const [freshProfile, myBooks, savedBooks, allTechProjects] = await Promise.all([
         typeof db.fetchMyProfile === 'function' ? db.fetchMyProfile(state.user.id).catch(() => null) : null,
         typeof db.listMyBooks === 'function' ? db.listMyBooks(state.user.id).catch(() => []) : [],
         typeof db.listSavedBooks === 'function' ? db.listSavedBooks(state.user.id).catch(() => []) : [],
+        typeof db.listTechProjects === 'function'
+          ? db.listTechProjects({ includeDraftsForUserId: state.user.id }).catch(() => [])
+          : [],
       ]);
       if (freshProfile) {
         state.profile = freshProfile;
@@ -120,12 +124,75 @@ export async function mount(stageElement, context) {
       }
       state.publishedBooks = (myBooks || []).filter((b) => b.status === 'published');
       state.savedBooks = savedBooks || [];
+      state.techProjects = (allTechProjects || []).filter((proj) => proj.author_id === state.user.id);
     } catch (err) {
       console.error('Erro ao carregar dados do perfil:', err);
     } finally {
       state.loadingBooks = false;
       render();
     }
+  }
+
+  function renderTechProjectsGrid(projects) {
+    if (state.loadingBooks) {
+      return `<div class="py-10 text-center text-sm text-slate-500">Carregando...</div>`;
+    }
+    if (!projects.length) {
+      return `
+        <div class="py-10 px-4 text-center space-y-3 bg-slate-50/70 rounded-xl border border-slate-200/80">
+          <p class="text-sm text-slate-500">Você ainda não publicou projetos no Mundo Tecnologia.</p>
+          <button
+            type="button"
+            data-route="/tecnologia"
+            class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer"
+          >Ir para o Mundo Tecnologia →</button>
+        </div>
+      `;
+    }
+    return `
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        ${projects
+          .map((proj) => {
+            const stack = Array.isArray(proj.stack) ? proj.stack.slice(0, 4) : [];
+            return `
+              <article class="rounded-2xl bg-white border border-slate-200 hover:border-blue-300 shadow-sm p-4 flex flex-col justify-between gap-3 transition">
+                <div class="space-y-2">
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F0F8FF] border border-[#BFDBFE] text-blue-700 text-[10px] font-bold uppercase tracking-wide">
+                    ${escapeText(proj.area || 'Tecnologia')}
+                  </span>
+                  <h3 class="text-sm sm:text-base font-bold text-slate-900 leading-snug">${escapeText(proj.title)}</h3>
+                  <p class="text-xs text-slate-500 line-clamp-2 leading-relaxed">${escapeText(proj.summary)}</p>
+                  ${
+                    stack.length
+                      ? `<div class="flex flex-wrap gap-1.5 pt-1">
+                          ${stack
+                            .map(
+                              (s) =>
+                                `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium">${escapeText(s)}</span>`
+                            )
+                            .join('')}
+                        </div>`
+                      : ''
+                  }
+                </div>
+                <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    data-open-tech-project="${escapeText(proj.id)}"
+                    class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer"
+                  >⚡ Abrir Raio-X Vivo</button>
+                  <button
+                    type="button"
+                    data-route="/tecnologia"
+                    class="text-xs font-medium text-slate-500 hover:text-blue-600 transition cursor-pointer"
+                  >Ver no Hub →</button>
+                </div>
+              </article>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
   }
 
   function renderBookMiniGrid(books, emptyMsg) {
@@ -425,11 +492,12 @@ export async function mount(stageElement, context) {
               </div>
             </div>
 
-            <!-- Abas: Sobre | Obras Publicadas | Salvos -->
-            <div class="mt-5 px-6 border-t border-slate-100 flex items-center justify-center gap-7">
+            <!-- Abas: Sobre | Obras Publicadas | Projetos Técnicos | Salvos -->
+            <div class="mt-5 px-6 border-t border-slate-100 flex items-center justify-center gap-5 sm:gap-7 overflow-x-auto">
               ${[
                 { id: 'sobre', label: 'Sobre' },
                 { id: 'publicadas', label: `Obras Publicadas${state.publishedBooks.length ? ` (${state.publishedBooks.length})` : ''}` },
+                { id: 'projetos', label: `Projetos Técnicos${state.techProjects.length ? ` (${state.techProjects.length})` : ''}` },
                 { id: 'salvos', label: `Salvos${state.savedBooks.length ? ` (${state.savedBooks.length})` : ''}` },
               ]
                 .map(
@@ -511,6 +579,14 @@ export async function mount(stageElement, context) {
                    <h2 class="text-sm font-bold text-slate-900">Obras Publicadas</h2>
                    ${renderBookMiniGrid(state.publishedBooks, 'Você ainda não publicou nenhuma obra na Biblioteca Viva.')}
                  </section>`
+              : state.activeTab === 'projetos'
+              ? `<section class="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-4">
+                   <div class="flex items-center justify-between gap-2">
+                     <h2 class="text-sm font-bold text-slate-900">Projetos Técnicos</h2>
+                     <button type="button" data-route="/tecnologia" class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">Explorar Mundo Tecnologia →</button>
+                   </div>
+                   ${renderTechProjectsGrid(state.techProjects)}
+                 </section>`
               : `<section class="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-4">
                    <h2 class="text-sm font-bold text-slate-900">Livros Salvos</h2>
                    ${renderBookMiniGrid(state.savedBooks, 'Nenhum livro salvo ainda. Explore a Biblioteca Viva para salvar suas leituras favoritas.')}
@@ -535,6 +611,13 @@ export async function mount(stageElement, context) {
       if (bookBtn) {
         const bookId = bookBtn.getAttribute('data-open-book');
         if (bookId) navigate(`/editorial?tab=biblioteca&book=${bookId}&view=reader`);
+        return;
+      }
+
+      const techBtn = e.target.closest('[data-open-tech-project]');
+      if (techBtn) {
+        const projId = techBtn.getAttribute('data-open-tech-project');
+        if (projId) navigate(`/tecnologia?project=${encodeURIComponent(projId)}&view=xray`);
         return;
       }
 
