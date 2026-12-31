@@ -280,6 +280,21 @@ const INITIAL_CURATED_CHALLENGES = [
 let cachedProjects = null;
 let cachedChallenges = null;
 
+function sanitizeSafeUrl(raw, { allowRelativeTech = false } = {}) {
+  const val = String(raw || '').trim();
+  if (!val) return null;
+  if (allowRelativeTech && val.startsWith('/tecnologia')) return val;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function getInitials(name) {
   const parts = String(name || 'EL').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'EL';
@@ -1065,6 +1080,8 @@ export async function mount(stage, context = {}) {
     labCleanup: null,
     showProjectModal: false,
     showChallengeModal: false,
+    editingProjectId: null,
+    generatingBlocks: false,
     saving: false,
     projectDraft: {
       title: '',
@@ -1222,7 +1239,12 @@ export async function mount(stage, context = {}) {
                     >⋯</button>
                     ${
                       isMenuOpen
-                        ? `<div class="absolute right-0 top-8 z-20 w-40 rounded-xl bg-white border border-slate-200 shadow-lg py-1">
+                        ? `<div class="absolute right-0 top-8 z-20 w-44 rounded-xl bg-white border border-slate-200 shadow-lg py-1">
+                            <button
+                              type="button"
+                              data-tech-edit-project="${escapeText(project.id)}"
+                              class="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                            >Editar projeto</button>
                             <button
                               type="button"
                               data-tech-delete-project="${escapeText(project.id)}"
@@ -1407,7 +1429,7 @@ export async function mount(stage, context = {}) {
         <div class="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl p-6 space-y-5">
           <div class="flex items-center justify-between gap-3">
             <div>
-              <h3 class="text-lg font-extrabold text-slate-900">Publicar Projeto no Mundo Tecnologia</h3>
+              <h3 class="text-lg font-extrabold text-slate-900">${state.editingProjectId ? 'Editar Projeto no Mundo Tecnologia' : 'Publicar Projeto no Mundo Tecnologia'}</h3>
               <p class="text-xs text-slate-500">Compartilhe a arquitetura do seu projeto para que outros aprendam no Raio-X Vivo.</p>
             </div>
             <button type="button" data-close-modal class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer">✕</button>
@@ -1446,9 +1468,17 @@ export async function mount(stage, context = {}) {
             </div>
 
             <div class="space-y-3 pt-2 border-t border-slate-100">
-              <div class="flex items-center justify-between">
+              <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-bold uppercase tracking-wider text-slate-600">Blocos do Raio-X Vivo</span>
-                <button type="button" id="tech-add-block-btn" class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">+ Adicionar bloco</button>
+                <div class="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    id="tech-ai-draft-blocks-btn"
+                    ${state.generatingBlocks ? 'disabled' : ''}
+                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0F8FF] hover:bg-blue-100 border border-[#BFDBFE] text-blue-700 disabled:opacity-50 text-xs font-semibold transition cursor-pointer"
+                  >${state.generatingBlocks ? 'Gerando com LumeAI...' : '✨ Gerar blocos com a LumeAI'}</button>
+                  <button type="button" id="tech-add-block-btn" class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">+ Adicionar bloco</button>
+                </div>
               </div>
 
               ${state.draftBlocks
@@ -1480,7 +1510,7 @@ export async function mount(stage, context = {}) {
             <div class="flex items-center justify-end gap-2 pt-2">
               <button type="button" data-close-modal class="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">Cancelar</button>
               <button type="submit" ${state.saving ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer">
-                ${state.saving ? 'Publicando...' : 'Publicar Projeto'}
+                ${state.saving ? 'Salvando...' : state.editingProjectId ? 'Salvar alterações' : 'Publicar Projeto'}
               </button>
             </div>
           </form>
@@ -1720,7 +1750,7 @@ export async function mount(stage, context = {}) {
         return;
       }
 
-      if (state.openCardMenuId && !e.target.closest('[data-tech-delete-project]')) {
+      if (state.openCardMenuId && !e.target.closest('[data-tech-delete-project]') && !e.target.closest('[data-tech-edit-project]')) {
         state.openCardMenuId = null;
         render();
       }
@@ -1728,6 +1758,7 @@ export async function mount(stage, context = {}) {
       if (e.target.closest('[data-close-modal]') || e.target.hasAttribute('data-modal-backdrop')) {
         state.showProjectModal = false;
         state.showChallengeModal = false;
+        state.editingProjectId = null;
         render();
         return;
       }
@@ -1752,6 +1783,7 @@ export async function mount(stage, context = {}) {
           openAuthModal('login');
           return;
         }
+        state.editingProjectId = null;
         state.projectDraft = {
           title: '',
           area: 'Sistemas',
@@ -1774,6 +1806,103 @@ export async function mount(stage, context = {}) {
         }
         state.showChallengeModal = true;
         render();
+        return;
+      }
+
+      const editProjBtn = e.target.closest('[data-tech-edit-project]');
+      if (editProjBtn) {
+        const id = editProjBtn.getAttribute('data-tech-edit-project');
+        const proj = state.projects.find((p) => p.id === id);
+        state.openCardMenuId = null;
+        if (proj) {
+          state.editingProjectId = proj.id;
+          state.projectDraft = {
+            title: proj.title || '',
+            area: proj.area || 'Sistemas',
+            stack: Array.isArray(proj.stack) ? proj.stack.join(', ') : '',
+            summary: proj.summary || '',
+            repo_url: proj.repo_url || '',
+            demo_url: proj.demo_url || '',
+          };
+          const normalized = normalizeBlocks(proj);
+          state.draftBlocks = normalized.map((b) => ({
+            title: b.title || '',
+            subtitle: b.subtitle || '',
+            what_it_does: b.what_it_does || '',
+            why_it_exists: b.why_it_exists || '',
+            what_breaks: b.what_breaks || '',
+            code_snippet: b.code_snippet || '',
+          }));
+          state.showProjectModal = true;
+          render();
+        }
+        return;
+      }
+
+      if (e.target.closest('#tech-ai-draft-blocks-btn')) {
+        if (state.generatingBlocks) return;
+        const title = state.projectDraft.title.trim();
+        const summary = state.projectDraft.summary.trim();
+        if (!title || !summary) {
+          showToast('Preencha pelo menos o Título e o Resumo antes de gerar os blocos com a LumeAI.', 'info');
+          return;
+        }
+        let token = '';
+        try {
+          const session = await getSession();
+          token = session?.access_token || '';
+        } catch {
+          token = '';
+        }
+        if (!token) {
+          showToast('Entre na sua conta para usar a LumeAI.', 'info');
+          openAuthModal('login');
+          return;
+        }
+        state.generatingBlocks = true;
+        render();
+        try {
+          const prompt = [
+            `Gere exatamente um array JSON válido (sem texto antes nem depois) com 3 blocos de arquitetura para o projeto "${title.slice(0, 120)}" (área: ${state.projectDraft.area}, stack: ${state.projectDraft.stack.slice(0, 120)}).`,
+            `Resumo: ${summary.slice(0, 350)}`,
+            `Cada item do array deve ter as chaves: "title", "subtitle", "what_it_does", "why_it_exists", "what_breaks", "code_snippet" (todos em português do Brasil, didáticos e concisos).`,
+          ].join('\n');
+          const resp = await fetch('/api/lumi', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              message: prompt.slice(0, 1900),
+              context: { world: 'tecnologia-draft' },
+              history: [],
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(data?.error || 'Não foi possível gerar os blocos agora.');
+          const raw = String(data.reply || '').trim();
+          const match = raw.match(/\[[\s\S]*\]/);
+          if (!match) throw new Error('A LumeAI não retornou o formato esperado. Tente novamente.');
+          const parsed = JSON.parse(match[0]);
+          if (!Array.isArray(parsed) || parsed.length === 0) {
+            throw new Error('Nenhum bloco foi gerado. Tente novamente.');
+          }
+          state.draftBlocks = parsed.slice(0, 4).map((b, i) => ({
+            title: String(b?.title || `Bloco ${i + 1}`).trim(),
+            subtitle: String(b?.subtitle || '').trim(),
+            what_it_does: String(b?.what_it_does || '').trim(),
+            why_it_exists: String(b?.why_it_exists || '').trim(),
+            what_breaks: String(b?.what_breaks || '').trim(),
+            code_snippet: String(b?.code_snippet || '').trim(),
+          }));
+          showToast('Rascunho dos blocos gerado pela LumeAI! Revise e publique.', 'success');
+        } catch (err) {
+          showToast(err?.message || 'Erro ao gerar blocos com a LumeAI.', 'error');
+        } finally {
+          state.generatingBlocks = false;
+          render();
+        }
         return;
       }
 
@@ -1870,8 +1999,18 @@ export async function mount(stage, context = {}) {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
-        const repoUrl = String(fd.get('repo_url') || '').trim() || null;
-        const demoUrl = String(fd.get('demo_url') || '').trim() || null;
+        const rawRepo = String(fd.get('repo_url') || '').trim();
+        const rawDemo = String(fd.get('demo_url') || '').trim();
+        const repoUrl = rawRepo ? sanitizeSafeUrl(rawRepo) : null;
+        const demoUrl = rawDemo ? sanitizeSafeUrl(rawDemo, { allowRelativeTech: true }) : null;
+        if (rawRepo && !repoUrl) {
+          showToast('O link do GitHub precisa começar com https:// ou http://.', 'error');
+          return;
+        }
+        if (rawDemo && !demoUrl) {
+          showToast('O link de Demo precisa começar com https:// ou http://.', 'error');
+          return;
+        }
 
         const blocks = state.draftBlocks
           .map((b, idx) => ({
@@ -1893,22 +2032,39 @@ export async function mount(stage, context = {}) {
         state.saving = true;
         render();
         try {
-          const created = await db.createTechProject({
-            authorId: user.id,
-            title,
-            summary,
-            area,
-            stack,
-            repoUrl,
-            demoUrl,
-            architectureBlocks: blocks,
-            status: 'published',
-          });
-          state.projects = [created, ...state.projects];
-          cachedProjects = state.projects;
-          state.showProjectModal = false;
-          state.tab = 'projetos';
-          showToast('Projeto publicado no Mundo Tecnologia!', 'success');
+          if (state.editingProjectId) {
+            const updated = await db.updateTechProject(state.editingProjectId, {
+              title,
+              summary,
+              area,
+              stack,
+              repo_url: repoUrl,
+              demo_url: demoUrl,
+              architecture_blocks: blocks,
+            });
+            state.projects = state.projects.map((p) => (p.id === state.editingProjectId ? updated : p));
+            cachedProjects = state.projects;
+            state.editingProjectId = null;
+            state.showProjectModal = false;
+            showToast('Projeto atualizado!', 'success');
+          } else {
+            const created = await db.createTechProject({
+              authorId: user.id,
+              title,
+              summary,
+              area,
+              stack,
+              repoUrl,
+              demoUrl,
+              architectureBlocks: blocks,
+              status: 'published',
+            });
+            state.projects = [created, ...state.projects];
+            cachedProjects = state.projects;
+            state.showProjectModal = false;
+            state.tab = 'projetos';
+            showToast('Projeto publicado no Mundo Tecnologia!', 'success');
+          }
         } catch (err) {
           showToast(err?.message || 'Erro ao publicar projeto.', 'error');
         } finally {
