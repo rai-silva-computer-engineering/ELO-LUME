@@ -17,6 +17,269 @@ const XRAY_QUICK_CHIPS = [
   'Exemplo prático de uso',
 ];
 
+// Exibição imediata (seed curado) para zero flash de "Carregando..." enquanto sincroniza em segundo plano
+const INITIAL_CURATED_PROJECTS = [
+  {
+    id: 'seed-arquitetura-ecossistema-elolume',
+    slug: 'arquitetura-ecossistema-elolume',
+    title: 'Arquitetura do Ecossistema EloLume',
+    summary:
+      'Mapa real da plataforma EloLume: SPA modular em Vite + JavaScript, API serverless protegida na Vercel, PostgreSQL com RLS no Supabase e LumeAI via Gemini.',
+    area: 'Sistemas',
+    stack: ['JavaScript', 'Supabase', 'Vercel', 'LumeAI'],
+    repo_url: 'https://github.com/rai-silva-computer-engineering/ELO-LUME',
+    demo_url: 'https://elo-lume.vercel.app',
+    author: { full_name: 'Raí da Cruz Silva' },
+    architecture_blocks: [
+      {
+        id: 'frontend-spa',
+        step: 1,
+        title: 'Interface Web (Vite / JS)',
+        subtitle: 'Frontend SPA no navegador • Client-side UI',
+        icon: 'code',
+        code_title: 'src/main.js — Roteador e Sessão',
+        code_lang: 'JavaScript',
+        code_snippet:
+          "startRouter({\n  routes,\n  stage: document.getElementById('world-stage'),\n  services: { auth, db },\n});\n\nauth.getSession().then(syncUserSession);",
+        what_it_does:
+          'Renderiza os 5 Mundos da EloLume direto no navegador sem recarregar a página inteira e mantém o estado da sessão sincronizado.',
+        why_it_exists:
+          'Entrega navegação instantânea entre Biblioteca Viva, Estúdio do Autor e Laboratórios com custo mínimo de servidor.',
+        what_breaks:
+          'Sem essa camada de roteamento e estado, o usuário perderia a navegação fluida e cada tela precisaria recarregar todo o HTML do zero.',
+        editorial_topic: 'Arquitetura de Sistemas Inteligentes',
+      },
+      {
+        id: 'api-serverless',
+        step: 2,
+        title: 'API Serverless (api/lumi.js)',
+        subtitle: 'Edge / Serverless Function (Vercel) • Gateway Seguro',
+        icon: 'api',
+        code_title: 'api/lumi.js — Trecho principal',
+        code_lang: 'JavaScript',
+        code_snippet:
+          "export default async function handler(req, res) {\n  // 1. Validar JWT da sessão no Supabase\n  const user = await verifySupabaseJwt(token);\n  if (!user?.id) return res.status(401).json({ error: 'Não autorizado' });\n\n  // 2. Rate limiting por usuário\n  if (!checkRateLimit(user.id)) return res.status(429).json({ error: 'Limite excedido' });\n\n  // 3. Chamada segura ao Modelo IA\n  const result = await callGeminiWithRetry(apiKey, payload);\n  return res.status(200).json({ reply: result.reply });\n}",
+        what_it_does:
+          'Recebe a requisição do navegador, valida o token JWT no Supabase, aplica limite de requisições e consulta a IA com segurança.',
+        why_it_exists:
+          'Evita expor a chave secreta da IA no navegador do usuário e garante controle de uso e custos no servidor.',
+        what_breaks:
+          'A chave da IA vazaria no frontend e qualquer pessoa poderia disparar requisições ilimitadas usando a sua conta.',
+        editorial_topic: 'Arquitetura de Sistemas Inteligentes',
+      },
+      {
+        id: 'supabase-rls',
+        step: 3,
+        title: 'Banco & Segurança (Supabase RLS)',
+        subtitle: 'PostgreSQL • Row Level Security • Auth',
+        icon: 'database',
+        code_title: 'PostgreSQL — Política de Segurança (RLS)',
+        code_lang: 'SQL',
+        code_snippet:
+          'CREATE POLICY "Authors can update own tech projects"\n  ON public.tech_projects\n  FOR UPDATE TO authenticated\n  USING (auth.uid() = author_id)\n  WITH CHECK (auth.uid() = author_id);',
+        what_it_does:
+          'Armazena livros, páginas, perfis e projetos garantindo no próprio banco quem pode ler, criar ou editar cada linha.',
+        why_it_exists:
+          'Mesmo que alguém manipule o código no navegador, o PostgreSQL bloqueia qualquer acesso indevido antes de retornar dados.',
+        what_breaks:
+          'Rascunhos privados e dados de outros autores ficariam expostos ou poderiam ser alterados por terceiros.',
+        editorial_topic: 'Banco de Dados e Segurança em Nuvem',
+      },
+      {
+        id: 'modelo-lumeai',
+        step: 4,
+        title: 'Modelo IA (LumeAI)',
+        subtitle: 'Processamento de LLM • Primeiros Princípios',
+        icon: 'ai',
+        code_title: 'api/lumi.js — Contexto Didático',
+        code_lang: 'JavaScript',
+        code_snippet:
+          "const systemInstruction =\n  'Você é a LumeAI, assistente educacional do ecossistema EloLume.';\n\nconst payload = {\n  system_instruction: { parts: [{ text: systemInstruction }] },\n  contents: [...safeHistory, { role: 'user', parts: [{ text: prompt }] }],\n};",
+        what_it_does:
+          'Interpreta dúvidas sobre o projeto ou bloco selecionado e devolve explicações didáticas conectadas ao contexto real.',
+        why_it_exists:
+          'Transforma código estático em um tutor interativo capaz de explicar decisões de engenharia sob demanda.',
+        what_breaks:
+          'O Raio-X continuaria mostrando o diagrama fixo, mas perderia a capacidade de responder perguntas personalizadas do estudante.',
+        editorial_topic: 'Fundamentos de Inteligência Artificial',
+      },
+    ],
+  },
+  {
+    id: 'seed-simulador-portas-logicas',
+    slug: 'simulador-portas-logicas',
+    title: 'Simulador de Portas Lógicas',
+    summary:
+      'Laboratório interativo de circuitos digitais (AND, OR, XOR e NOT) com entradas clicáveis, propagação visual de sinal em tempo real e tabela-verdade viva.',
+    area: 'Eletrônica / IoT',
+    stack: ['JavaScript', 'Canvas', 'Álgebra Booleana'],
+    repo_url: null,
+    demo_url: '/tecnologia?tab=lab&lab=logic',
+    author: { full_name: 'Raí da Cruz Silva' },
+    architecture_blocks: [
+      {
+        id: 'entradas-binarias',
+        step: 1,
+        title: 'Entradas Binárias (A e B)',
+        subtitle: 'Bits 0 / 1 clicáveis em tempo real',
+        icon: 'chip',
+        code_title: 'techLabs.js — Estado das Entradas',
+        code_lang: 'JavaScript',
+        code_snippet:
+          "const state = { inputA: 1, inputB: 0, gate: 'XOR' };\n\nfunction toggleBit(key) {\n  state[key] = state[key] === 1 ? 0 : 1;\n  renderCircuit();\n}",
+        what_it_does:
+          'Representa sinais elétricos digitais (0 = desligado / 0V, 1 = ligado / 5V) que o estudante alterna com um clique.',
+        why_it_exists:
+          'Todo computador moderno reduz informações complexas a combinações de bits 0 e 1 antes de qualquer cálculo.',
+        what_breaks:
+          'Sem estados binários bem definidos, a porta lógica não tem sinal de entrada para avaliar e o circuito fica estático.',
+        editorial_topic: 'Sistemas Digitais e Álgebra Booleana',
+      },
+      {
+        id: 'nucleo-booleano',
+        step: 2,
+        title: 'Núcleo Booleano (AND / OR / XOR / NOT)',
+        subtitle: 'Avaliação lógica pura da porta selecionada',
+        icon: 'api',
+        code_title: 'techLabs.js — Função de Avaliação',
+        code_lang: 'JavaScript',
+        code_snippet:
+          "function evaluateGate(gate, a, b) {\n  if (gate === 'AND') return a & b;\n  if (gate === 'OR')  return a | b;\n  if (gate === 'XOR') return a ^ b;\n  if (gate === 'NOT') return a ? 0 : 1;\n  return 0;\n}",
+        what_it_does:
+          'Aplica a operação booleana escolhida sobre as entradas e calcula instantaneamente o bit de saída.',
+        why_it_exists:
+          'Isola a regra matemática da interface visual, permitindo testar e expandir novas portas sem reescrever o desenho.',
+        what_breaks:
+          'O diagrama continuaria desenhado na tela, mas o LED de saída nunca responderia corretamente às combinações de entrada.',
+        editorial_topic: 'Sistemas Digitais e Álgebra Booleana',
+      },
+      {
+        id: 'tabela-verdade',
+        step: 3,
+        title: 'Diagrama & Tabela-Verdade Viva',
+        subtitle: 'Feedback visual dos fios energizados + linha ativa',
+        icon: 'code',
+        code_title: 'techLabs.js — Destaque da Linha Ativa',
+        code_lang: 'JavaScript',
+        code_snippet:
+          "const isCurrentRow = row.a === state.inputA && (gate === 'NOT' || row.b === state.inputB);\n// Destaca fio energizado em azul e ilumina o LED de saída quando out === 1",
+        what_it_does:
+          'Ilumina os fios energizados e destaca na tabela-verdade exatamente qual combinação está acontecendo naquele segundo.',
+        why_it_exists:
+          'Conecta o símbolo abstrato do circuito à tabela matemática, acelerando o entendimento por primeiros princípios.',
+        what_breaks:
+          'O estudante veria apenas números isolados, perdendo a visualização direta do fluxo de sinal pelo circuito.',
+        editorial_topic: 'Arquitetura de Computadores',
+      },
+    ],
+  },
+  {
+    id: 'seed-api-serverless-jwt-rls',
+    slug: 'api-serverless-jwt-rls',
+    title: 'API Serverless com JWT e RLS',
+    summary:
+      'Padrão de arquitetura segura para aplicações web modernas: autenticação via token JWT, gateway serverless sem estado e isolamento por linha no PostgreSQL.',
+    area: 'Web',
+    stack: ['Node.js', 'PostgreSQL', 'JWT', 'Supabase'],
+    repo_url: 'https://github.com/rai-silva-computer-engineering/ELO-LUME',
+    demo_url: null,
+    author: { full_name: 'Raí da Cruz Silva' },
+    architecture_blocks: [
+      {
+        id: 'cliente-jwt',
+        step: 1,
+        title: 'Cliente SPA (Envio do JWT)',
+        subtitle: 'Cabeçalho Authorization: Bearer <token>',
+        icon: 'code',
+        code_title: 'cliente.js — Chamada Autenticada',
+        code_lang: 'JavaScript',
+        code_snippet:
+          "const session = await getSession();\nconst resp = await fetch('/api/verify-author', {\n  method: 'POST',\n  headers: {\n    'Content-Type': 'application/json',\n    Authorization: `Bearer ${session.access_token}`,\n  },\n});",
+        what_it_does:
+          'Anexa o token assinado da sessão atual no cabeçalho HTTP para provar ao servidor quem está fazendo a chamada.',
+        why_it_exists:
+          'Como funções serverless não guardam sessão em memória, cada requisição precisa carregar sua própria prova criptográfica de identidade.',
+        what_breaks:
+          'O servidor não saberia qual usuário chamou a API e rejeitaria a requisição com HTTP 401 (Não autorizado).',
+        editorial_topic: 'Segurança em Aplicações Web',
+      },
+      {
+        id: 'gateway-serverless',
+        step: 2,
+        title: 'Serverless API Gateway',
+        subtitle: 'Validação do token + regras de negócio no servidor',
+        icon: 'api',
+        code_title: 'api/verify-author.js — Validação no Servidor',
+        code_lang: 'JavaScript',
+        code_snippet:
+          "const user = await verifySupabaseJwt(token);\nif (!user?.id) {\n  return res.status(401).json({ error: 'Sessão inválida ou expirada.' });\n}\nif (!checkRateLimit(user.id)) {\n  return res.status(429).json({ error: 'Muitas tentativas.' });\n}",
+        what_it_does:
+          'Valida o JWT junto ao serviço de autenticação, aplica rate limit e executa regras críticas que nunca podem ficar no cliente.',
+        why_it_exists:
+          'Centraliza chaves secretas e travas de validação num ambiente controlado que o usuário final não consegue alterar.',
+        what_breaks:
+          'Regras críticas de negócio poderiam ser puladas alterando o JavaScript no DevTools do navegador.',
+        editorial_topic: 'Arquitetura Backend e APIs',
+      },
+      {
+        id: 'postgres-rls',
+        step: 3,
+        title: 'Supabase / PostgreSQL (RLS)',
+        subtitle: 'Isolamento de dados por linha no banco',
+        icon: 'database',
+        code_title: 'PostgreSQL — Row Level Security',
+        code_lang: 'SQL',
+        code_snippet:
+          'ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;\n\nCREATE POLICY "Users read own profile"\n  ON public.profiles FOR SELECT\n  USING (auth.uid() = id);',
+        what_it_does:
+          'Aplica um filtro automático em toda consulta SQL garantindo que cada usuário enxergue e altere apenas seus próprios registros.',
+        why_it_exists:
+          'Adiciona defesa em profundidade: mesmo que uma consulta esqueça o filtro WHERE no código, o banco protege os dados.',
+        what_breaks:
+          'Um erro simples em uma consulta poderia vazar registros privados de todos os usuários da tabela.',
+        editorial_topic: 'Banco de Dados e Segurança em Nuvem',
+      },
+    ],
+  },
+];
+
+const INITIAL_CURATED_CHALLENGES = [
+  {
+    id: 'seed-ch-1',
+    title: 'Leitor offline de resumos para alunos sem internet estável',
+    problem_statement:
+      'Estudantes em áreas com sinal fraco perdem acesso às apostilas quando a conexão cai durante o trajeto ou em casa. Precisamos de um modo leve com cache local que salve capítulos lidos para estudo offline.',
+    beneficiary: 'Escolas públicas e estudantes em áreas rurais',
+    difficulty: 'Iniciante',
+    status: 'Aberto',
+    author: { full_name: 'Raí da Cruz Silva' },
+  },
+  {
+    id: 'seed-ch-2',
+    title: 'Verificador automático de contraste e legibilidade em apostilas',
+    problem_statement:
+      'Muitos materiais didáticos usam cores de baixo contraste ou fontes pequenas demais, dificultando a leitura para estudantes com baixa visão. Criar uma ferramenta web que analisa e sugere correções WCAG.',
+    beneficiary: 'Professores, autores e estudantes com baixa visão',
+    difficulty: 'Intermediário',
+    status: 'Aberto',
+    author: { full_name: 'Raí da Cruz Silva' },
+  },
+  {
+    id: 'seed-ch-3',
+    title: 'Painel leve de empréstimos para pequenas bibliotecas comunitárias',
+    problem_statement:
+      'Bibliotecas de bairro e escolas pequenas ainda controlam empréstimos de livros físicos em cadernos de papel, perdendo prazos e acervo. Criar um cadastro simples com leitor de ISBN via câmera do celular.',
+    beneficiary: 'Bibliotecas escolares e comunitárias',
+    difficulty: 'Intermediário',
+    status: 'Em desenvolvimento',
+    author: { full_name: 'Raí da Cruz Silva' },
+  },
+];
+
+// Cache em memória do módulo: mantém projetos e desafios instantâneos ao entrar ou voltar para /tecnologia
+let cachedProjects = null;
+let cachedChallenges = null;
+
 function getInitials(name) {
   const parts = String(name || 'EL').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'EL';
@@ -177,7 +440,22 @@ function renderSafeMarkdown(text) {
   return DOMPurify.sanitize(html);
 }
 
-function mountInlineTechXray({ stage, store, project, onBack }) {
+/**
+ * Raio-X Vivo como janela/overlay sobreposta (fixed inset-0),
+ * mantendo o Hub /tecnologia montado intacto por baixo para retorno instantâneo.
+ */
+function mountXrayOverlay({ project, onClose, onOpenLab }) {
+  const existing = document.getElementById('elolume-xray-overlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'elolume-xray-overlay';
+  overlay.className = 'fixed inset-0 z-[70] h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#F7F8FA] text-slate-900';
+  document.body.appendChild(overlay);
+
+  const prevBodyOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+
   const controller = new AbortController();
   const { signal } = controller;
 
@@ -190,28 +468,22 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     inputText: '',
     sending: false,
     copiedCode: false,
-    showCodePanel: true,
   };
 
-  document.documentElement.classList.add('elolume-xray-lock');
-  document.body.classList.add('elolume-xray-lock');
-  stage.classList.add('is-xray-stage');
-  store?.setState?.({ hideHeader: true });
+  let closed = false;
 
   function cleanup() {
+    if (closed) return;
+    closed = true;
     controller.abort();
-    document.documentElement.classList.remove('elolume-xray-lock');
-    document.body.classList.remove('elolume-xray-lock');
-    stage.classList.remove('is-xray-stage');
-    store?.setState?.({ hideHeader: false });
+    document.body.style.overflow = prevBodyOverflow;
+    overlay.remove();
   }
 
-  function exitXray() {
+  function closeOverlay(shouldUpdateUrl = true) {
     cleanup();
-    if (typeof onBack === 'function') {
-      onBack();
-    } else {
-      navigate('/tecnologia');
+    if (typeof onClose === 'function') {
+      onClose(shouldUpdateUrl);
     }
   }
 
@@ -220,7 +492,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        exitXray();
+        closeOverlay(true);
       }
     },
     { signal }
@@ -231,10 +503,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     () => {
       const params = new URLSearchParams(window.location.search);
       if (params.get('view') !== 'xray') {
-        cleanup();
-        if (typeof onBack === 'function') {
-          onBack(false);
-        }
+        closeOverlay(false);
       }
     },
     { signal }
@@ -397,260 +666,242 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     const stackList = Array.isArray(project?.stack) ? project.stack : [];
     const isInternalLab = typeof project?.demo_url === 'string' && project.demo_url.startsWith('/tecnologia?tab=lab');
 
-    stage.innerHTML = `
-      <div id="elolume-tech-xray" class="bg-[#F7F8FA] text-slate-900">
-        <!-- Barra superior fina azul-gelo (sem quebra de linha, botões de alto contraste) -->
-        <header class="shrink-0 bg-[#F0F8FF] border-b border-[#BFDBFE] px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              id="xray-back-btn"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition cursor-pointer shrink-0"
-            >← Voltar</button>
-            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#BFDBFE] text-blue-700 text-[11px] font-bold shrink-0">
-              ⚡ Raio-X Vivo
-            </span>
-            <h1 class="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-              ${escapeText(project?.title || 'Projeto')}
-            </h1>
+    overlay.innerHTML = `
+      <!-- Barra superior azul-gelo com botão ✕ Fechar bem visível no canto direito -->
+      <header class="shrink-0 bg-[#F0F8FF] border-b border-[#BFDBFE] px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            id="xray-back-btn"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-sm transition cursor-pointer shrink-0"
+          >← Tecnologia</button>
+          <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#BFDBFE] text-blue-700 text-[11px] font-bold shrink-0">
+            ⚡ Raio-X Vivo
+          </span>
+          <h1 class="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+            ${escapeText(project?.title || 'Projeto')}
+          </h1>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          ${
+            stackList.length > 0
+              ? `<div class="hidden 2xl:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#BFDBFE] text-[11px] font-medium text-slate-600">
+                  ${stackList.map((s) => escapeText(s)).join(' • ')}
+                </div>`
+              : ''
+          }
+          ${
+            isInternalLab
+              ? `<button
+                  type="button"
+                  id="xray-open-lab-btn"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer shrink-0"
+                >🧪 Testar Lab</button>`
+              : ''
+          }
+          ${
+            project?.repo_url
+              ? `<a
+                  href="${escapeText(project.repo_url)}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-external-link="true"
+                  class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition shrink-0"
+                >Ver no GitHub ↗</a>`
+              : ''
+          }
+          <button
+            type="button"
+            id="xray-close-btn"
+            title="Fechar Raio-X Vivo (Esc)"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition cursor-pointer shrink-0"
+          >✕ Fechar</button>
+        </div>
+      </header>
+
+      <!-- Divisão 55% / 45% travada na altura restante -->
+      <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[55%_45%] overflow-hidden">
+        <!-- Esquerda: Mapa Vivo da Arquitetura + Código (scroll próprio) -->
+        <section class="min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200">
+          <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">Mapa Vivo da Arquitetura</h2>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Interativo
+              </span>
+            </div>
+
+            <div class="rounded-xl bg-[#F8FBFF] border border-slate-200/80 p-3.5 sm:p-4">
+              ${renderArchitectureDiagram()}
+            </div>
+
+            <!-- Trecho principal de código do bloco ativo (sem botão Minimizar: apenas linguagem + Copiar) -->
+            <div class="rounded-2xl overflow-hidden border border-slate-800 bg-[#0F172A] shadow-sm">
+              <div class="px-4 py-2.5 bg-[#1E293B] border-b border-slate-700/80 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-xs font-mono text-slate-200 truncate">${escapeText(activeBlock.code_title)}</span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-mono">
+                    ${escapeText(activeBlock.code_lang)}
+                  </span>
+                  <button
+                    type="button"
+                    id="xray-copy-code-btn"
+                    class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-[11px] font-semibold transition cursor-pointer"
+                  >${xrayState.copiedCode ? '✓ Copiado' : 'Copiar'}</button>
+                </div>
+              </div>
+              <pre class="p-4 text-xs font-mono text-sky-100 overflow-x-auto leading-relaxed"><code>${escapeText(activeBlock.code_snippet)}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- Direita: LumeAI • Modo Raio-X (scroll próprio + chips + input fixo) -->
+        <aside class="min-h-0 flex flex-col bg-white overflow-hidden">
+          <div class="shrink-0 px-5 py-4 border-b border-slate-100 flex items-center gap-3">
+            <img
+              src="${VISUAL_ASSETS.lumeaiMenuIcon}"
+              alt="LumeAI"
+              class="w-10 h-10 rounded-full object-cover shadow-sm shrink-0"
+            />
+            <div class="min-w-0">
+              <div class="text-sm sm:text-base font-extrabold text-slate-900 leading-tight">
+                LumeAI • Modo Raio-X
+              </div>
+              <span class="inline-flex items-center mt-1 px-2.5 py-0.5 rounded-full bg-[#F0F8FF] border border-[#BFDBFE] text-blue-700 text-[11px] font-semibold truncate max-w-full">
+                Bloco ${activeBlock.step}: ${escapeText(activeBlock.title)}
+              </span>
+            </div>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0">
+          <!-- Conteúdo rolável: Primeiros Princípios + Ponte Editorial + Chat -->
+          <div id="xray-lume-scroll" class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-500">
+              LumeAI — Primeiros Princípios
+            </div>
+
+            <div class="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 shadow-sm">
+              <div class="p-3.5 flex items-start gap-3">
+                <span class="w-8 h-8 rounded-xl bg-[#F0F8FF] border border-[#BFDBFE] text-blue-600 flex items-center justify-center shrink-0 text-sm">⚙</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-900">O que faz</div>
+                  <p class="text-xs text-slate-600 leading-relaxed mt-0.5">${escapeText(activeBlock.what_it_does)}</p>
+                </div>
+              </div>
+
+              <div class="p-3.5 flex items-start gap-3">
+                <span class="w-8 h-8 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center shrink-0 text-sm">🔒</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-900">Por que existe</div>
+                  <p class="text-xs text-slate-600 leading-relaxed mt-0.5">${escapeText(activeBlock.why_it_exists)}</p>
+                </div>
+              </div>
+
+              <div class="p-3.5 flex items-start gap-3">
+                <span class="w-8 h-8 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0 text-sm">⚠</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-900">O que quebra se você remover</div>
+                  <p class="text-xs text-slate-600 leading-relaxed mt-0.5">${escapeText(activeBlock.what_breaks)}</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Ponte para o Mundo Editorial -->
+            <button
+              type="button"
+              id="xray-editorial-bridge"
+              class="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-xl bg-[#FFFDF7] hover:bg-[#FEF6E4] border border-[#FDE68A] text-amber-950 text-xs font-semibold transition cursor-pointer text-left"
+            >
+              <span class="truncate">📖 Aprofundar no Editorial: ${escapeText(activeBlock.editorial_topic)}</span>
+              <span class="shrink-0">→</span>
+            </button>
+
             ${
-              stackList.length > 0
-                ? `<div class="hidden 2xl:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#BFDBFE] text-[11px] font-medium text-slate-600">
-                    ${stackList.map((s) => escapeText(s)).join(' • ')}
+              messages.length > 0
+                ? `<div class="space-y-3 pt-2 border-t border-slate-100">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        Conversa sobre este bloco
+                      </div>
+                      <button
+                        type="button"
+                        id="xray-clear-chat-btn"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-[11px] font-semibold transition cursor-pointer"
+                      >✕ Limpar conversa</button>
+                    </div>
+                    ${messages
+                      .map((msg) =>
+                        msg.role === 'user'
+                          ? `<div class="flex justify-end">
+                              <div class="max-w-[88%] rounded-2xl rounded-br-sm bg-blue-600 text-white px-3.5 py-2.5 text-xs leading-relaxed">
+                                ${escapeText(msg.text)}
+                              </div>
+                            </div>`
+                          : `<div class="rounded-2xl rounded-bl-sm bg-[#F8FBFF] border border-[#BFDBFE] px-3.5 py-3 text-xs text-slate-800 leading-relaxed prose prose-xs max-w-none">
+                              ${renderSafeMarkdown(msg.text)}
+                            </div>`
+                      )
+                      .join('')}
                   </div>`
                 : ''
             }
+
             ${
-              isInternalLab
-                ? `<button
-                    type="button"
-                    id="xray-open-lab-btn"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer shrink-0"
-                  >🧪 Testar Lab</button>`
+              xrayState.sending
+                ? `<div class="rounded-2xl bg-[#F0F8FF] border border-[#BFDBFE] px-3.5 py-2.5 text-xs text-blue-800 animate-pulse">
+                    LumeAI analisando o bloco "${escapeText(activeBlock.title)}"...
+                  </div>`
                 : ''
             }
-            ${
-              project?.repo_url
-                ? `<a
-                    href="${escapeText(project.repo_url)}"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-external-link="true"
-                    class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition shrink-0"
-                  >GitHub ↗</a>`
-                : ''
-            }
-            <button
-              type="button"
-              id="xray-close-btn"
-              title="Fechar Raio-X Vivo (Esc)"
-              class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 text-xs font-bold shadow-sm transition cursor-pointer shrink-0"
-            >✕ Fechar</button>
           </div>
-        </header>
 
-        <!-- Divisão 55% / 45% travada na altura restante -->
-        <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[55%_45%] overflow-hidden">
-          <!-- Esquerda: Mapa Vivo da Arquitetura + Código (scroll próprio) -->
-          <section class="min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200">
-            <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm sm:text-base font-bold text-slate-900">Mapa Vivo da Arquitetura</h2>
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Interativo
-                </span>
-              </div>
-
-              <div class="rounded-xl bg-[#F8FBFF] border border-slate-200/80 p-3.5 sm:p-4">
-                ${renderArchitectureDiagram()}
-              </div>
-
-              <!-- Trecho principal de código do bloco ativo (recolhível) -->
-              ${
-                xrayState.showCodePanel
-                  ? `<div class="rounded-2xl overflow-hidden border border-slate-800 bg-[#0F172A] shadow-sm">
-                      <div class="px-4 py-2.5 bg-[#1E293B] border-b border-slate-700/80 flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                          <span class="text-xs font-mono text-slate-200 truncate">${escapeText(activeBlock.code_title)}</span>
-                        </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                          <span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-mono">
-                            ${escapeText(activeBlock.code_lang)}
-                          </span>
-                          <button
-                            type="button"
-                            id="xray-copy-code-btn"
-                            class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-[11px] font-semibold transition cursor-pointer"
-                          >${xrayState.copiedCode ? '✓ Copiado' : 'Copiar'}</button>
-                          <button
-                            type="button"
-                            id="xray-toggle-code-btn"
-                            class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-semibold transition cursor-pointer"
-                          >Minimizar</button>
-                        </div>
-                      </div>
-                      <pre class="p-4 text-xs font-mono text-sky-100 overflow-x-auto leading-relaxed"><code>${escapeText(activeBlock.code_snippet)}</code></pre>
-                    </div>`
-                  : `<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
-                      <span class="text-xs text-slate-500 font-mono truncate">${escapeText(activeBlock.code_title)}</span>
-                      <button
-                        type="button"
-                        id="xray-toggle-code-btn"
-                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition cursor-pointer shrink-0"
-                      >&lt;/&gt; Expandir código</button>
-                    </div>`
-              }
+          <!-- 3 chips de pergunta em 1 clique + campo fixo na base -->
+          <div class="shrink-0 border-t border-slate-200 bg-white px-3.5 pt-2.5 pb-3.5 space-y-2">
+            <div class="flex flex-wrap gap-1.5">
+              ${XRAY_QUICK_CHIPS.map(
+                (chip) => `
+                  <button
+                    type="button"
+                    data-xray-chip="${escapeText(chip)}"
+                    ${xrayState.sending ? 'disabled' : ''}
+                    class="px-2.5 py-1 rounded-full bg-[#F0F8FF] hover:bg-blue-100/80 border border-[#BFDBFE] text-blue-800 disabled:opacity-50 text-[11px] font-medium transition cursor-pointer"
+                  >${escapeText(chip)}</button>
+                `
+              ).join('')}
             </div>
-          </section>
 
-          <!-- Direita: LumeAI • Modo Raio-X (scroll próprio + chips + input fixo) -->
-          <aside class="min-h-0 flex flex-col bg-white overflow-hidden">
-            <div class="shrink-0 px-5 py-4 border-b border-slate-100 flex items-center gap-3">
-              <img
-                src="${VISUAL_ASSETS.lumeaiMenuIcon}"
-                alt="LumeAI"
-                class="w-10 h-10 rounded-full object-cover shadow-sm shrink-0"
+            <form id="xray-chat-form" class="flex items-center gap-2">
+              <input
+                type="text"
+                id="xray-chat-input"
+                value="${escapeText(xrayState.inputText)}"
+                placeholder="Pergunte à LumeAI sobre este bloco..."
+                ${xrayState.sending ? 'disabled' : ''}
+                class="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
-              <div class="min-w-0">
-                <div class="text-sm sm:text-base font-extrabold text-slate-900 leading-tight">
-                  LumeAI • Modo Raio-X
-                </div>
-                <span class="inline-flex items-center mt-1 px-2.5 py-0.5 rounded-full bg-[#F0F8FF] border border-[#BFDBFE] text-blue-700 text-[11px] font-semibold truncate max-w-full">
-                  Bloco ${activeBlock.step}: ${escapeText(activeBlock.title)}
-                </span>
-              </div>
-            </div>
-
-            <!-- Conteúdo rolável: Primeiros Princípios + Ponte Editorial + Chat -->
-            <div id="xray-lume-scroll" class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
-              <div class="text-xs font-bold uppercase tracking-wider text-slate-500">
-                LumeAI — Primeiros Princípios
-              </div>
-
-              <div class="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 shadow-sm">
-                <div class="p-3.5 flex items-start gap-3">
-                  <span class="w-8 h-8 rounded-xl bg-[#F0F8FF] border border-[#BFDBFE] text-blue-600 flex items-center justify-center shrink-0 text-sm">⚙</span>
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold text-slate-900">O que faz</div>
-                    <p class="text-xs text-slate-600 leading-relaxed mt-0.5">${escapeText(activeBlock.what_it_does)}</p>
-                  </div>
-                </div>
-
-                <div class="p-3.5 flex items-start gap-3">
-                  <span class="w-8 h-8 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center shrink-0 text-sm">🔒</span>
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold text-slate-900">Por que existe</div>
-                    <p class="text-xs text-slate-600 leading-relaxed mt-0.5">${escapeText(activeBlock.why_it_exists)}</p>
-                  </div>
-                </div>
-
-                <div class="p-3.5 flex items-start gap-3">
-                  <span class="w-8 h-8 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0 text-sm">⚠</span>
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold text-slate-900">O que quebra se você remover</div>
-                    <p class="text-xs text-slate-600 leading-relaxed mt-0.5">${escapeText(activeBlock.what_breaks)}</p>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Ponte para o Mundo Editorial -->
               <button
-                type="button"
-                id="xray-editorial-bridge"
-                class="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-xl bg-[#FFFDF7] hover:bg-[#FEF6E4] border border-[#FDE68A] text-amber-950 text-xs font-semibold transition cursor-pointer text-left"
+                type="submit"
+                ${xrayState.sending ? 'disabled' : ''}
+                aria-label="Enviar pergunta à LumeAI"
+                class="w-10 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white flex items-center justify-center shrink-0 transition cursor-pointer"
               >
-                <span class="truncate">📖 Aprofundar no Editorial: ${escapeText(activeBlock.editorial_topic)}</span>
-                <span class="shrink-0">→</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"/></svg>
               </button>
-
-              ${
-                messages.length > 0
-                  ? `<div class="space-y-3 pt-2 border-t border-slate-100">
-                      <div class="flex items-center justify-between gap-2">
-                        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                          Conversa sobre este bloco
-                        </div>
-                        <button
-                          type="button"
-                          id="xray-clear-chat-btn"
-                          class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-[11px] font-semibold transition cursor-pointer"
-                        >✕ Limpar conversa</button>
-                      </div>
-                      ${messages
-                        .map((msg) =>
-                          msg.role === 'user'
-                            ? `<div class="flex justify-end">
-                                <div class="max-w-[88%] rounded-2xl rounded-br-sm bg-blue-600 text-white px-3.5 py-2.5 text-xs leading-relaxed">
-                                  ${escapeText(msg.text)}
-                                </div>
-                              </div>`
-                            : `<div class="rounded-2xl rounded-bl-sm bg-[#F8FBFF] border border-[#BFDBFE] px-3.5 py-3 text-xs text-slate-800 leading-relaxed prose prose-xs max-w-none">
-                                ${renderSafeMarkdown(msg.text)}
-                              </div>`
-                        )
-                        .join('')}
-                    </div>`
-                  : ''
-              }
-
-              ${
-                xrayState.sending
-                  ? `<div class="rounded-2xl bg-[#F0F8FF] border border-[#BFDBFE] px-3.5 py-2.5 text-xs text-blue-800 animate-pulse">
-                      LumeAI analisando o bloco "${escapeText(activeBlock.title)}"...
-                    </div>`
-                  : ''
-              }
-            </div>
-
-            <!-- 3 chips de pergunta em 1 clique + campo fixo na base -->
-            <div class="shrink-0 border-t border-slate-200 bg-white px-3.5 pt-2.5 pb-3.5 space-y-2">
-              <div class="flex flex-wrap gap-1.5">
-                ${XRAY_QUICK_CHIPS.map(
-                  (chip) => `
-                    <button
-                      type="button"
-                      data-xray-chip="${escapeText(chip)}"
-                      ${xrayState.sending ? 'disabled' : ''}
-                      class="px-2.5 py-1 rounded-full bg-[#F0F8FF] hover:bg-blue-100/80 border border-[#BFDBFE] text-blue-800 disabled:opacity-50 text-[11px] font-medium transition cursor-pointer"
-                    >${escapeText(chip)}</button>
-                  `
-                ).join('')}
-              </div>
-
-              <form id="xray-chat-form" class="flex items-center gap-2">
-                <input
-                  type="text"
-                  id="xray-chat-input"
-                  value="${escapeText(xrayState.inputText)}"
-                  placeholder="Pergunte à LumeAI sobre este bloco..."
-                  ${xrayState.sending ? 'disabled' : ''}
-                  class="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <button
-                  type="submit"
-                  ${xrayState.sending ? 'disabled' : ''}
-                  aria-label="Enviar pergunta à LumeAI"
-                  class="w-10 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white flex items-center justify-center shrink-0 transition cursor-pointer"
-                >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"/></svg>
-                </button>
-              </form>
-            </div>
-          </aside>
-        </div>
+            </form>
+          </div>
+        </aside>
       </div>
     `;
 
-    const scrollBox = stage.querySelector('#xray-lume-scroll');
+    const scrollBox = overlay.querySelector('#xray-lume-scroll');
     if (scrollBox && (messages.length > 0 || xrayState.sending)) {
       scrollBox.scrollTop = scrollBox.scrollHeight;
     }
   }
 
-  stage.addEventListener(
+  overlay.addEventListener(
     'input',
     (e) => {
       if (e.target && e.target.id === 'xray-chat-input') {
@@ -660,7 +911,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     { signal }
   );
 
-  stage.addEventListener(
+  overlay.addEventListener(
     'click',
     async (e) => {
       const target = e.target;
@@ -683,8 +934,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
       if (chipBtn) {
         e.preventDefault();
         e.stopPropagation();
-        const prompt = chipBtn.getAttribute('data-xray-chip') || '';
-        await sendQuestion(prompt);
+        await sendQuestion(chipBtn.getAttribute('data-xray-chip') || '');
         return;
       }
 
@@ -694,7 +944,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
         const activeBlock = blocks[xrayState.activeIndex] || blocks[0];
         xrayState.chatByBlock[activeBlock.id] = [];
         renderXray();
-        const scrollBox = stage.querySelector('#xray-lume-scroll');
+        const scrollBox = overlay.querySelector('#xray-lume-scroll');
         if (scrollBox) scrollBox.scrollTop = 0;
         return;
       }
@@ -702,23 +952,17 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
       if (target.closest('#xray-back-btn') || target.closest('#xray-close-btn')) {
         e.preventDefault();
         e.stopPropagation();
-        exitXray();
-        return;
-      }
-
-      if (target.closest('#xray-toggle-code-btn')) {
-        e.preventDefault();
-        e.stopPropagation();
-        xrayState.showCodePanel = !xrayState.showCodePanel;
-        renderXray();
+        closeOverlay(true);
         return;
       }
 
       if (target.closest('#xray-open-lab-btn')) {
         e.preventDefault();
         e.stopPropagation();
-        cleanup();
-        navigate(project.demo_url || '/tecnologia?tab=lab&lab=logic');
+        closeOverlay(true);
+        if (typeof onOpenLab === 'function') {
+          onOpenLab(project.demo_url || '/tecnologia?tab=lab&lab=logic');
+        }
         return;
       }
 
@@ -752,7 +996,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     { signal }
   );
 
-  stage.addEventListener(
+  overlay.addEventListener(
     'submit',
     async (e) => {
       if (e.target && e.target.id === 'xray-chat-form') {
@@ -802,11 +1046,10 @@ export async function mount(stage, context = {}) {
     activeLab: initialQuery.lab === 'sort' ? 'sort' : 'logic',
     selectedArea: 'Todos',
     searchQuery: '',
-    loading: true,
-    projects: [],
-    challenges: [],
+    // Exibição instantânea com cache em memória ou os 3 projetos curados (zero flash de "Carregando...")
+    projects: cachedProjects || INITIAL_CURATED_PROJECTS,
+    challenges: cachedChallenges || INITIAL_CURATED_CHALLENGES,
     openCardMenuId: null,
-    activeXrayProject: null,
     xrayCleanup: null,
     labCleanup: null,
     showProjectModal: false,
@@ -827,71 +1070,80 @@ export async function mount(stage, context = {}) {
       : 'Pesquisar no EloLume...';
   }
 
-  function teardownSubViews() {
+  function teardownXray() {
     if (typeof state.xrayCleanup === 'function') {
       state.xrayCleanup();
       state.xrayCleanup = null;
     }
+  }
+
+  function teardownLab() {
     if (typeof state.labCleanup === 'function') {
       state.labCleanup();
       state.labCleanup = null;
     }
   }
 
-  async function loadData() {
-    state.loading = true;
-    render();
+  function openXray(project, pushHistory = true) {
+    teardownXray();
+    state.openCardMenuId = null;
+    if (pushHistory) {
+      const url = `/tecnologia?project=${encodeURIComponent(project.id)}&view=xray`;
+      window.history.pushState({}, '', url);
+    }
+    state.xrayCleanup = mountXrayOverlay({
+      project,
+      onClose: (shouldUpdateUrl) => {
+        state.xrayCleanup = null;
+        if (shouldUpdateUrl) {
+          window.history.pushState({}, '', '/tecnologia');
+        }
+        // Hub permanece montado intacto por baixo — volta instantânea sem recarregar!
+      },
+      onOpenLab: (demoUrl) => {
+        state.tab = 'lab';
+        state.activeLab = String(demoUrl || '').includes('lab=sort') ? 'sort' : 'logic';
+        render();
+      },
+    });
+  }
+
+  async function syncDataInBackground() {
     try {
       const userId = getUser()?.id || null;
       const [projects, challenges] = await Promise.all([
         db.listTechProjects({ includeDraftsForUserId: userId }),
         db.listTechChallenges(),
       ]);
-      state.projects = Array.isArray(projects) ? projects : [];
-      state.challenges = Array.isArray(challenges) ? challenges : [];
+
+      if (signal.aborted) return;
+
+      if (Array.isArray(projects) && projects.length > 0) {
+        cachedProjects = projects;
+        state.projects = projects;
+      }
+      if (Array.isArray(challenges) && challenges.length > 0) {
+        cachedChallenges = challenges;
+        state.challenges = challenges;
+      }
+
+      render();
 
       const qp = getQueryParams();
-      if (qp.view === 'xray' && qp.project) {
+      if (qp.view === 'xray' && qp.project && !state.xrayCleanup) {
         let found = state.projects.find((p) => p.id === qp.project);
         if (!found) {
           found = await db.getTechProject(qp.project);
         }
-        if (found) {
+        if (found && !signal.aborted) {
           openXray(found, false);
-          return;
         }
       }
     } catch (err) {
-      showToast(err?.message || 'Erro ao carregar dados do Mundo Tecnologia.', 'error');
-    } finally {
-      state.loading = false;
-      if (!state.activeXrayProject) {
-        render();
+      if (!signal.aborted) {
+        showToast(err?.message || 'Erro ao sincronizar projetos do Mundo Tecnologia.', 'error');
       }
     }
-  }
-
-  function openXray(project, pushHistory = true) {
-    teardownSubViews();
-    state.openCardMenuId = null;
-    state.activeXrayProject = project;
-    if (pushHistory) {
-      const url = `/tecnologia?project=${encodeURIComponent(project.id)}&view=xray`;
-      window.history.pushState({}, '', url);
-    }
-    state.xrayCleanup = mountInlineTechXray({
-      stage,
-      store,
-      project,
-      onBack: (shouldPushUrl = true) => {
-        state.activeXrayProject = null;
-        state.xrayCleanup = null;
-        if (shouldPushUrl) {
-          window.history.pushState({}, '', '/tecnologia');
-        }
-        render();
-      },
-    });
   }
 
   function getFilteredProjects() {
@@ -921,7 +1173,7 @@ export async function mount(stage, context = {}) {
 
   function renderProjectCard(project, idx) {
     const user = getUser();
-    const isOwner = Boolean(user?.id && project.author_id === user.id);
+    const isOwner = Boolean(user?.id && project.author_id && project.author_id === user.id);
     const isMenuOpen = state.openCardMenuId === project.id;
     const authorName = project.author?.full_name || 'Comunidade EloLume';
     const authorAvatar = project.author?.avatar_url || '';
@@ -1060,7 +1312,7 @@ export async function mount(stage, context = {}) {
             : `<div class="space-y-3">
                 ${list
                   .map((ch) => {
-                    const isOwner = Boolean(user?.id && ch.author_id === user.id);
+                    const isOwner = Boolean(user?.id && ch.author_id && ch.author_id === user.id);
                     const statusClass =
                       ch.status === 'Resolvido'
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -1263,13 +1515,7 @@ export async function mount(stage, context = {}) {
   }
 
   function render() {
-    if (state.activeXrayProject) return;
-
-    if (typeof state.labCleanup === 'function') {
-      state.labCleanup();
-      state.labCleanup = null;
-    }
-
+    teardownLab();
     updateHeaderSearchPlaceholder(true);
 
     const filteredProjects = getFilteredProjects();
@@ -1353,9 +1599,7 @@ export async function mount(stage, context = {}) {
                 </div>
 
                 ${
-                  state.loading
-                    ? `<div class="rounded-2xl bg-white border border-slate-200 p-10 text-center text-sm text-slate-500">Carregando projetos de tecnologia...</div>`
-                    : filteredProjects.length === 0
+                  filteredProjects.length === 0
                     ? `<div class="rounded-2xl bg-white border border-slate-200 p-10 text-center space-y-1">
                         <div class="text-sm font-semibold text-slate-800">Nenhum projeto encontrado</div>
                         <div class="text-xs text-slate-500">Tente outro filtro ou publique o primeiro projeto desta área.</div>
@@ -1391,7 +1635,7 @@ export async function mount(stage, context = {}) {
   document.addEventListener(
     'input',
     (e) => {
-      if (e.target && e.target.id === 'global-search-input' && !state.activeXrayProject) {
+      if (e.target && e.target.id === 'global-search-input' && !state.xrayCleanup) {
         state.searchQuery = e.target.value;
         render();
       }
@@ -1402,7 +1646,6 @@ export async function mount(stage, context = {}) {
   stage.addEventListener(
     'input',
     (e) => {
-      if (state.activeXrayProject) return;
       const idxAttr = e.target.getAttribute('data-blk-idx');
       const field = e.target.getAttribute('data-blk-field');
       if (idxAttr !== null && field) {
@@ -1418,7 +1661,6 @@ export async function mount(stage, context = {}) {
   stage.addEventListener(
     'change',
     async (e) => {
-      if (state.activeXrayProject) return;
       const statusSel = e.target.closest('[data-challenge-status-select]');
       if (statusSel) {
         const id = statusSel.getAttribute('data-challenge-status-select');
@@ -1426,6 +1668,7 @@ export async function mount(stage, context = {}) {
         try {
           const updated = await db.updateTechChallenge(id, { status: nextStatus });
           state.challenges = state.challenges.map((c) => (c.id === id ? updated : c));
+          cachedChallenges = state.challenges;
           showToast('Status do desafio atualizado!', 'success');
           render();
         } catch (err) {
@@ -1439,8 +1682,6 @@ export async function mount(stage, context = {}) {
   stage.addEventListener(
     'click',
     async (e) => {
-      if (state.activeXrayProject) return;
-
       const menuToggle = e.target.closest('[data-tech-card-menu]');
       if (menuToggle) {
         e.stopPropagation();
@@ -1550,6 +1791,7 @@ export async function mount(stage, context = {}) {
         try {
           await db.deleteTechProject(id);
           state.projects = state.projects.filter((p) => p.id !== id);
+          cachedProjects = state.projects;
           showToast('Projeto excluído.', 'success');
           render();
         } catch (err) {
@@ -1565,6 +1807,7 @@ export async function mount(stage, context = {}) {
         try {
           await db.deleteTechChallenge(id);
           state.challenges = state.challenges.filter((c) => c.id !== id);
+          cachedChallenges = state.challenges;
           showToast('Desafio excluído.', 'success');
           render();
         } catch (err) {
@@ -1578,8 +1821,6 @@ export async function mount(stage, context = {}) {
   stage.addEventListener(
     'submit',
     async (e) => {
-      if (state.activeXrayProject) return;
-
       if (e.target.id === 'tech-project-form') {
         e.preventDefault();
         const user = getUser();
@@ -1627,6 +1868,7 @@ export async function mount(stage, context = {}) {
             status: 'published',
           });
           state.projects = [created, ...state.projects];
+          cachedProjects = state.projects;
           state.showProjectModal = false;
           state.tab = 'projetos';
           showToast('Projeto publicado no Mundo Tecnologia!', 'success');
@@ -1656,6 +1898,7 @@ export async function mount(stage, context = {}) {
             status: 'Aberto',
           });
           state.challenges = [created, ...state.challenges];
+          cachedChallenges = state.challenges;
           state.showChallengeModal = false;
           state.tab = 'desafios';
           showToast('Desafio real publicado!', 'success');
@@ -1670,11 +1913,14 @@ export async function mount(stage, context = {}) {
     { signal }
   );
 
-  await loadData();
+  // Renderiza imediatamente (zero flash de "Carregando...") e sincroniza com o Supabase em segundo plano
+  render();
+  syncDataInBackground();
 
   return () => {
     controller.abort();
-    teardownSubViews();
+    teardownXray();
+    teardownLab();
     updateHeaderSearchPlaceholder(false);
   };
 }
