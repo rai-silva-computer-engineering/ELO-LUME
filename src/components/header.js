@@ -73,6 +73,7 @@ export function initHeader(container, store) {
     const selEnd = preserveFocus ? activeInput.selectionEnd : null;
 
     const isEditorial = Boolean(currentRoute && currentRoute.startsWith('/editorial'));
+    const isTecnologia = Boolean(currentRoute && currentRoute.startsWith('/tecnologia'));
     const isUniverso = !currentRoute || currentRoute === '/';
     const hasUnread = Number(unreadNotifications || 0) > 0;
     const displayName =
@@ -80,7 +81,9 @@ export function initHeader(container, store) {
     const avatarUrl = profile?.avatar_url || '';
     const searchPlaceholder = isEditorial
       ? 'Pesquisar livros na Biblioteca Viva...'
-      : 'Pesquisar no EloLume...';
+      : isTecnologia
+      ? 'Pesquisar projetos, laboratórios ou desafios...'
+      : 'Pesquisar na EloLume...';
     const searchVal = isEditorial ? String(editorialSearchQuery || '') : '';
 
     container.innerHTML = `
@@ -258,10 +261,14 @@ export function initHeader(container, store) {
     });
 
     inputEl?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !isEditorial) {
+      if (e.key === 'Enter' && !isEditorial && !isTecnologia) {
         const q = e.target.value.trim();
         if (q) {
-          showToast(`Busca global por "${q}" — disponível em breve em todos os mundos.`, 'info');
+          store.setState({ editorialSearchQuery: q });
+          navigate('/editorial');
+          setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('elolume:editorial-search', { detail: { query: q } }));
+          }, 120);
         }
       }
     });
