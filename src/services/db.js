@@ -165,7 +165,26 @@ export async function markNotificationRead(notificationId) {
    MUNDO SOCIAL (POSTS)
    =========================== */
 
-export async function listPosts({ world = null, limit = 30 } = {}) {
+export async function uploadSocialImage(userId, file) {
+  const client = ensureClient();
+  if (!file) throw new Error('Nenhuma imagem selecionada.');
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Envie uma imagem válida (JPG, PNG ou WebP).');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('A imagem deve ter no máximo 5 MB.');
+  }
+  const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${userId}/social/${Date.now()}.${ext || 'png'}`;
+  const { error: uploadError } = await client.storage
+    .from('book-covers')
+    .upload(path, file, { upsert: true, contentType: file.type });
+  if (uploadError) throw uploadError;
+  const { data: urlData } = client.storage.from('book-covers').getPublicUrl(path);
+  return urlData?.publicUrl || null;
+}
+
+export async function listPosts({ world = null, postType = null, niche = null, limit = 40 } = {}) {
   const client = ensureClient();
   let query = client
     .from('posts')
@@ -176,19 +195,139 @@ export async function listPosts({ world = null, limit = 30 } = {}) {
   if (world && world !== 'todos') {
     query = query.eq('world', world);
   }
+  if (postType && postType !== 'todos') {
+    query = query.eq('post_type', postType);
+  }
+  if (niche && niche !== 'todos') {
+    query = query.eq('niche', niche);
+  }
 
   const { data, error } = await query;
+  if (error) throw error;
+
+  const rows = await attachAuthorProfiles(data || [], 'author_id');
+  const postIds = rows.map((r) => r.id).filter(Boolean);
+  if (postIds.length === 0) return rows;
+
+  const [reactionsRes, commentsRes] = await Promise.all([
+    client.from('post_reactions').select('post_id, user_id, reaction_type').in('post_id', postIds),
+    client.from('post_comments').select('post_id, is_solution').in('post_id', postIds),
+  ]);
+
+  const reactionsByPost = new Map();
+  if (!reactionsRes.error && Array.isArray(reactionsRes.data)) {
+    for (const r of reactionsRes.data) {
+      if (!reactionsByPost.has(r.post_id)) reactionsByPost.set(r.post_id, []);
+      reactionsByPost.get(r.post_id).push(r);
+    }
+  }
+
+  const commentMetaByPost = new Map();
+  if (!commentsRes.error && Array.isArray(commentsRes.data)) {
+    for (const c of commentsRes.data) {
+      const curr = commentMetaByPost.get(c.post_id) || { count: 0, hasSolution: false };
+      curr.count += 1;
+      if (c.is_solution) curr.hasSolution = true;
+      commentMetaByPost.set(c.post_id, curr);
+    }
+  }
+
+  return rows.map((row) => {
+    const meta = commentMetaByPost.get(row.id) || { count: 0, hasSolution: false };
+    return {
+      ...row,
+      reactions: reactionsByPost.get(row.id) || [],
+      comments_count: meta.count,
+      has_solution: meta.hasSolution,
+    };
+  });
+}
+
+export async function createPost({
+  authorId,
+  world = 'social',
+  content,
+  postType = 'livre',
+  niche = 'geral',
+  imageUrl = null,
+  refType = null,
+  refId = null,
+  refTitle = null,
+  refSubtitle = null,
+  refUrl = null,
+  mentionedAuthorName = null,
+}) {
+  const client = ensureClient();
+  const payload = {
+    author_id: authorId,
+    world,
+    content: content.trim(),
+    post_type: postType || 'livre',
+    niche: niche || 'geral',
+    image_url: imageUrl || null,
+    ref_type: refType || null,
+    ref_id: refId || null,
+    ref_title: refTitle || null,
+    ref_subtitle: refSubtitle || null,
+    ref_url: refUrl || null,
+    mentioned_author_name: mentionedAuthorName || null,
+  };
+  const { data, error } = await client.from('posts').insert(payload).select().single();
+  if (error) throw error;
+  const [enriched] = await attachAuthorProfiles([data], 'author_id');
+  return { ...enriched, reactions: [], comments_count: 0, has_solution: false };
+}
+
+export async function deletePost(postId) {
+  const client = ensureClient();
+  const { error } = await client.from('posts').delete().eq('id', postId);
+  if (error) throw error;
+}
+
+export async function togglePostReaction({ postId, userId, reactionType }) {
+  const client = ensureClient();
+  const { data: existing, error: selErr } = await client
+    .from('post_reactions')
+    .select('id')
+    .eq('post_id', postId)
+    .eq('user_id', userId)
+    .eq('reaction_type', reactionType)
+    .maybeSingle();
+  if (selErr) throw selErr;
+
+  if (existing?.id) {
+    const { error: delErr } = await client.from('post_reactions').delete().eq('id', existing.id);
+    if (delErr) throw delErr;
+    return false;
+  }
+
+  const { error: insErr } = await client.from('post_reactions').insert({
+    post_id: postId,
+    user_id: userId,
+    reaction_type: reactionType,
+  });
+  if (insErr) throw insErr;
+  return true;
+}
+
+export async function listPostComments(postId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('post_comments')
+    .select('*')
+    .eq('post_id', postId)
+    .order('created_at', { ascending: true });
   if (error) throw error;
   return attachAuthorProfiles(data || [], 'author_id');
 }
 
-export async function createPost({ authorId, world = 'social', content }) {
+export async function createPostComment({ postId, authorId, content }) {
   const client = ensureClient();
   const { data, error } = await client
-    .from('posts')
+    .from('post_comments')
     .insert({
+      post_id: postId,
       author_id: authorId,
-      world,
       content: content.trim(),
     })
     .select()
@@ -198,9 +337,21 @@ export async function createPost({ authorId, world = 'social', content }) {
   return enriched;
 }
 
-export async function deletePost(postId) {
+export async function deletePostComment(commentId) {
   const client = ensureClient();
-  const { error } = await client.from('posts').delete().eq('id', postId);
+  const { error } = await client.from('post_comments').delete().eq('id', commentId);
+  if (error) throw error;
+}
+
+export async function markCommentAsSolution({ postId, commentId, isSolution }) {
+  const client = ensureClient();
+  if (isSolution) {
+    await client.from('post_comments').update({ is_solution: false }).eq('post_id', postId);
+  }
+  const { error } = await client
+    .from('post_comments')
+    .update({ is_solution: Boolean(isSolution) })
+    .eq('id', commentId);
   if (error) throw error;
 }
 
@@ -1077,9 +1228,15 @@ export const db = {
   saveAuthorProfile,
   listNotifications,
   markNotificationRead,
+  uploadSocialImage,
   listPosts,
   createPost,
   deletePost,
+  togglePostReaction,
+  listPostComments,
+  createPostComment,
+  deletePostComment,
+  markCommentAsSolution,
   listPublishedBooks,
   listMyBooks,
   registerBookRead,
