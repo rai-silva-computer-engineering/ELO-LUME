@@ -7,8 +7,25 @@ let routeTable = {};
 let stageElement = null;
 let serviceContainer = null;
 
+function parseTarget(rawPath) {
+  const safeRaw = String(rawPath || '/');
+  try {
+    const url = new URL(safeRaw, window.location.origin);
+    const pathOnly = url.pathname || '/';
+    const search = url.search || '';
+    const params = Object.fromEntries(url.searchParams.entries());
+    return { pathOnly, search, fullUrl: `${pathOnly}${search}`, params };
+  } catch {
+    const [pathOnly, queryPart] = safeRaw.split('?');
+    const search = queryPart ? `?${queryPart}` : '';
+    const params = Object.fromEntries(new URLSearchParams(search).entries());
+    return { pathOnly: pathOnly || '/', search, fullUrl: `${pathOnly || '/'}${search}`, params };
+  }
+}
+
 function resolveRoute(pathname) {
-  return routeTable[pathname] || routeTable['/'];
+  const { pathOnly } = parseTarget(pathname);
+  return routeTable[pathOnly] || routeTable['/'];
 }
 
 function resetScroll() {
@@ -33,19 +50,24 @@ function runUnmount() {
 }
 
 export function navigate(pathname, { push = true, force = false } = {}) {
-  const target = resolveRoute(pathname);
+  const parsed = parseTarget(pathname);
+  const target = resolveRoute(parsed.pathOnly);
   if (!target || !stageElement) return;
 
-  // Se já estamos no mesmo mundo e não foi forçado, deixa o próprio mundo lidar com sub-etapas internas
-  if (!force && !push && activePath === target.path) {
+  const isExactRoute = Boolean(routeTable[parsed.pathOnly]);
+  const targetFullUrl = isExactRoute ? `${target.path}${parsed.search}` : target.path;
+
+  // Se já estamos no mesmo mundo sem nova query e não foi forçado, deixa o próprio mundo lidar com sub-etapas internas
+  if (!force && !push && activePath === target.path && !parsed.search) {
     return;
   }
 
   runUnmount();
   activePath = target.path;
 
-  if (push && window.location.pathname !== target.path) {
-    window.history.pushState({}, '', target.path);
+  const currentFullUrl = `${window.location.pathname}${window.location.search}`;
+  if (push && currentFullUrl !== targetFullUrl) {
+    window.history.pushState({}, '', targetFullUrl);
   }
 
   resetScroll();
@@ -59,7 +81,7 @@ export function navigate(pathname, { push = true, force = false } = {}) {
   const result = target.mount(stageElement, {
     store,
     services: serviceContainer,
-    params: {},
+    params: parsed.params,
   });
 
   if (typeof result === 'function') {
@@ -89,9 +111,9 @@ export function startRouter({ routes, stage, services }) {
   window.addEventListener('popstate', () => {
     const target = resolveRoute(window.location.pathname);
     if (target && target.path !== activePath) {
-      navigate(window.location.pathname, { push: false, force: true });
+      navigate(`${window.location.pathname}${window.location.search}`, { push: false, force: true });
     }
   });
 
-  navigate(window.location.pathname, { push: false, force: true });
+  navigate(`${window.location.pathname}${window.location.search}`, { push: false, force: true });
 }
