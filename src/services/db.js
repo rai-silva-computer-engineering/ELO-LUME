@@ -161,6 +161,118 @@ export async function markNotificationRead(notificationId) {
   if (error) throw error;
 }
 
+export async function markAllNotificationsRead(userId) {
+  const client = ensureClient();
+  if (!userId) return;
+  const { error } = await client
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('user_id', userId)
+    .eq('is_read', false);
+  if (error) throw error;
+}
+
+export async function createNotification({ userId, actorId = null, type = 'info', title = '', body = '', linkUrl = '/social' }) {
+  try {
+    const client = ensureClient();
+    if (!userId || (actorId && userId === actorId)) return null;
+    const { data } = await client
+      .from('notifications')
+      .insert({
+        user_id: userId,
+        actor_id: actorId,
+        type,
+        title: String(title || '').slice(0, 140),
+        body: String(body || '').slice(0, 280),
+        link_url: linkUrl || '/social',
+      })
+      .select('id')
+      .maybeSingle();
+    return data || null;
+  } catch {
+    return null;
+  }
+}
+
+/* ===========================
+   SEGUIDORES & PERFIL PÚBLICO
+   =========================== */
+
+export async function listMyFollowingIds(userId) {
+  const client = ensureClient();
+  if (!userId) return [];
+  const { data, error } = await client
+    .from('user_follows')
+    .select('following_id')
+    .eq('follower_id', userId);
+  if (error) return [];
+  return (data || []).map((r) => r.following_id).filter(Boolean);
+}
+
+export async function toggleFollow({ followerId, followingId, followerName = 'Alguém' }) {
+  const client = ensureClient();
+  if (!followerId || !followingId || followerId === followingId) {
+    throw new Error('Ação de seguir inválida.');
+  }
+  const { data: existing, error: selErr } = await client
+    .from('user_follows')
+    .select('follower_id')
+    .eq('follower_id', followerId)
+    .eq('following_id', followingId)
+    .maybeSingle();
+  if (selErr) throw selErr;
+
+  if (existing) {
+    const { error: delErr } = await client
+      .from('user_follows')
+      .delete()
+      .eq('follower_id', followerId)
+      .eq('following_id', followingId);
+    if (delErr) throw delErr;
+    return false;
+  }
+
+  const { error: insErr } = await client.from('user_follows').insert({
+    follower_id: followerId,
+    following_id: followingId,
+  });
+  if (insErr) throw insErr;
+
+  createNotification({
+    userId: followingId,
+    actorId: followerId,
+    type: 'follow',
+    title: `${followerName} começou a seguir você`,
+    body: 'Veja o perfil e as publicações na Praça Viva.',
+    linkUrl: '/social',
+  });
+
+  return true;
+}
+
+export async function getPublicMemberSummary(memberId) {
+  const client = ensureClient();
+  if (!memberId) return null;
+
+  const [profileRes, booksRes, projectsRes, followersRes, followingRes, solutionsRes] = await Promise.all([
+    client.from('profiles').select('id, full_name, avatar_url, bio, author_verification_status').eq('id', memberId).maybeSingle(),
+    client.from('books').select('id, title, category, cover_url').eq('author_id', memberId).eq('status', 'published').order('created_at', { ascending: false }).limit(8),
+    client.from('tech_projects').select('id, title, area').eq('author_id', memberId).eq('status', 'published').order('created_at', { ascending: false }).limit(8),
+    client.from('user_follows').select('follower_id', { count: 'exact', head: true }).eq('following_id', memberId),
+    client.from('user_follows').select('following_id', { count: 'exact', head: true }).eq('follower_id', memberId),
+    client.from('post_comments').select('id', { count: 'exact', head: true }).eq('author_id', memberId).eq('is_solution', true),
+  ]);
+
+  return {
+    profile: profileRes.data || { id: memberId, full_name: 'Membro EloLume', avatar_url: '', bio: '' },
+    books: booksRes.error ? [] : (booksRes.data || []),
+    projects: projectsRes.error ? [] : (projectsRes.data || []),
+    followersCount: followersRes.error ? 0 : (followersRes.count || 0),
+    followingCount: followingRes.error ? 0 : (followingRes.count || 0),
+    solutionsCount: solutionsRes.error ? 0 : (solutionsRes.count || 0),
+  };
+}
+
 /* ===========================
    MUNDO SOCIAL (POSTS)
    =========================== */
@@ -334,6 +446,25 @@ export async function createPostComment({ postId, authorId, content }) {
     .single();
   if (error) throw error;
   const [enriched] = await attachAuthorProfiles([data], 'author_id');
+  client
+    .from('posts')
+    .select('author_id, content')
+    .eq('id', postId)
+    .maybeSingle()
+    .then(({ data: postRow }) => {
+      if (postRow?.author_id && postRow.author_id !== authorId) {
+        const who = enriched?.author?.full_name || 'Alguém';
+        createNotification({
+          userId: postRow.author_id,
+          actorId: authorId,
+          type: 'comment',
+          title: `${who} respondeu sua publicação`,
+          body: content.trim().slice(0, 140),
+          linkUrl: '/social',
+        });
+      }
+    })
+    .catch(() => {});
   return enriched;
 }
 
@@ -348,11 +479,22 @@ export async function markCommentAsSolution({ postId, commentId, isSolution }) {
   if (isSolution) {
     await client.from('post_comments').update({ is_solution: false }).eq('post_id', postId);
   }
-  const { error } = await client
+  const { data: updated, error } = await client
     .from('post_comments')
     .update({ is_solution: Boolean(isSolution) })
-    .eq('id', commentId);
+    .eq('id', commentId)
+    .select('author_id, content')
+    .maybeSingle();
   if (error) throw error;
+  if (isSolution && updated?.author_id) {
+    createNotification({
+      userId: updated.author_id,
+      type: 'solution',
+      title: 'Sua resposta foi marcada como Solução que iluminou!',
+      body: String(updated.content || '').slice(0, 140),
+      linkUrl: '/social',
+    });
+  }
 }
 
 /* ===========================
@@ -435,9 +577,19 @@ export async function sendDirectMessage({ senderId, receiverId, content }) {
     .in('id', [senderId, receiverId]);
   const map = new Map((profiles || []).map((p) => [p.id, p]));
 
+  const senderProfile = map.get(senderId) || null;
+  createNotification({
+    userId: receiverId,
+    actorId: senderId,
+    type: 'dm',
+    title: `Nova mensagem privada de ${senderProfile?.full_name || 'um membro'}`,
+    body: clean.slice(0, 140),
+    linkUrl: '/social?tab=dm',
+  });
+
   return {
     ...data,
-    sender: map.get(senderId) || null,
+    sender: senderProfile,
     receiver: map.get(receiverId) || null,
   };
 }
@@ -1333,6 +1485,11 @@ export const db = {
   saveAuthorProfile,
   listNotifications,
   markNotificationRead,
+  markAllNotificationsRead,
+  createNotification,
+  listMyFollowingIds,
+  toggleFollow,
+  getPublicMemberSummary,
   uploadSocialImage,
   listPosts,
   createPost,
