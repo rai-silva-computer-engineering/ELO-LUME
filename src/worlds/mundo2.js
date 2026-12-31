@@ -751,6 +751,12 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
                     id="xray-copy-code-btn"
                     class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-[11px] font-semibold transition cursor-pointer"
                   >${xrayState.copiedCode ? '✓ Copiado' : 'Copiar'}</button>
+                  <button
+                    type="button"
+                    id="xray-minimize-to-cards-btn"
+                    title="Minimizar e voltar direto para os cards (Esc)"
+                    class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-blue-600 text-slate-100 text-[11px] font-semibold transition cursor-pointer"
+                  >— Minimizar</button>
                 </div>
               </div>
               <pre class="p-4 text-xs font-mono text-sky-100 overflow-x-auto leading-relaxed"><code>${escapeText(activeBlock.code_snippet)}</code></pre>
@@ -949,7 +955,11 @@ function mountXrayOverlay({ project, onClose, onOpenLab }) {
         return;
       }
 
-      if (target.closest('#xray-back-btn') || target.closest('#xray-close-btn')) {
+      if (
+        target.closest('#xray-back-btn') ||
+        target.closest('#xray-close-btn') ||
+        target.closest('#xray-minimize-to-cards-btn')
+      ) {
         e.preventDefault();
         e.stopPropagation();
         closeOverlay(true);
@@ -1096,7 +1106,7 @@ export async function mount(stage, context = {}) {
       onClose: (shouldUpdateUrl) => {
         state.xrayCleanup = null;
         if (shouldUpdateUrl) {
-          window.history.pushState({}, '', '/tecnologia');
+          window.history.replaceState({}, '', '/tecnologia');
         }
         // Hub permanece montado intacto por baixo — volta instantânea sem recarregar!
       },
