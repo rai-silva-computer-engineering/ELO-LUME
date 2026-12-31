@@ -356,6 +356,111 @@ export async function markCommentAsSolution({ postId, commentId, isSolution }) {
 }
 
 /* ===========================
+   MUNDO SOCIAL — CHAT PRIVADO (DM 1-a-1)
+   =========================== */
+
+export async function searchProfiles(query = '', excludeUserId = null, limit = 12) {
+  const client = ensureClient();
+  const q = String(query || '').trim();
+  let req = client
+    .from('profiles')
+    .select('id, full_name, avatar_url, bio')
+    .order('full_name', { ascending: true })
+    .limit(limit);
+
+  if (q) {
+    req = req.ilike('full_name', `%${q}%`);
+  }
+  if (excludeUserId) {
+    req = req.neq('id', excludeUserId);
+  }
+
+  const { data, error } = await req;
+  if (error) throw error;
+  return data || [];
+}
+
+export async function listDirectMessages(userId, limit = 250) {
+  const client = ensureClient();
+  if (!userId) return [];
+  const { data, error } = await client
+    .from('direct_messages')
+    .select('*')
+    .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`)
+    .order('created_at', { ascending: true })
+    .limit(limit);
+
+  if (error) throw error;
+  const rows = data || [];
+  if (rows.length === 0) return [];
+
+  const withSender = await attachAuthorProfiles(rows, 'sender_id');
+  const receiverIds = [...new Set(withSender.map((r) => r.receiver_id).filter(Boolean))];
+  if (receiverIds.length === 0) return withSender;
+
+  const { data: profiles } = await client
+    .from('profiles')
+    .select('id, full_name, avatar_url')
+    .in('id', receiverIds);
+
+  const map = new Map((profiles || []).map((p) => [p.id, p]));
+  return withSender.map((row) => ({
+    ...row,
+    sender: row.author || null,
+    receiver: map.get(row.receiver_id) || null,
+  }));
+}
+
+export async function sendDirectMessage({ senderId, receiverId, content }) {
+  const client = ensureClient();
+  const clean = String(content || '').trim();
+  if (!clean) throw new Error('Digite uma mensagem antes de enviar.');
+  if (!senderId || !receiverId || senderId === receiverId) {
+    throw new Error('Destinatário inválido.');
+  }
+  const { data, error } = await client
+    .from('direct_messages')
+    .insert({
+      sender_id: senderId,
+      receiver_id: receiverId,
+      content: clean,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+
+  const { data: profiles } = await client
+    .from('profiles')
+    .select('id, full_name, avatar_url')
+    .in('id', [senderId, receiverId]);
+  const map = new Map((profiles || []).map((p) => [p.id, p]));
+
+  return {
+    ...data,
+    sender: map.get(senderId) || null,
+    receiver: map.get(receiverId) || null,
+  };
+}
+
+export async function markConversationRead({ userId, peerId }) {
+  const client = ensureClient();
+  if (!userId || !peerId) return;
+  const { error } = await client
+    .from('direct_messages')
+    .update({ is_read: true })
+    .eq('receiver_id', userId)
+    .eq('sender_id', peerId)
+    .eq('is_read', false);
+  if (error) throw error;
+}
+
+export async function deleteDirectMessage(messageId) {
+  const client = ensureClient();
+  const { error } = await client.from('direct_messages').delete().eq('id', messageId);
+  if (error) throw error;
+}
+
+/* ===========================
    MUNDO EDITORIAL (LIVROS)
    =========================== */
 
@@ -1237,6 +1342,11 @@ export const db = {
   createPostComment,
   deletePostComment,
   markCommentAsSolution,
+  searchProfiles,
+  listDirectMessages,
+  sendDirectMessage,
+  markConversationRead,
+  deleteDirectMessage,
   listPublishedBooks,
   listMyBooks,
   registerBookRead,
