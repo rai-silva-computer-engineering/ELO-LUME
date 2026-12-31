@@ -190,6 +190,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     inputText: '',
     sending: false,
     copiedCode: false,
+    showCodePanel: true,
   };
 
   document.documentElement.classList.add('elolume-xray-lock');
@@ -204,6 +205,26 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
     stage.classList.remove('is-xray-stage');
     store?.setState?.({ hideHeader: false });
   }
+
+  function exitXray() {
+    cleanup();
+    if (typeof onBack === 'function') {
+      onBack();
+    } else {
+      navigate('/tecnologia');
+    }
+  }
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        exitXray();
+      }
+    },
+    { signal }
+  );
 
   function renderBlockCard(block, idx) {
     const isActive = idx === xrayState.activeIndex;
@@ -370,9 +391,8 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
             <button
               type="button"
               id="xray-back-btn"
-              class="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-blue-700 transition cursor-pointer shrink-0"
-            >← Tecnologia</button>
-            <span class="text-slate-300">|</span>
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 hover:border-blue-400 text-slate-800 text-xs font-semibold shadow-sm transition cursor-pointer shrink-0"
+            >← Voltar para Tecnologia</button>
             <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#BFDBFE] text-blue-700 text-[11px] font-bold shrink-0">
               ⚡ Raio-X Vivo
             </span>
@@ -384,7 +404,7 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
           <div class="flex flex-wrap items-center gap-2">
             ${
               stackList.length > 0
-                ? `<div class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#BFDBFE] text-[11px] font-medium text-slate-600">
+                ? `<div class="hidden xl:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#BFDBFE] text-[11px] font-medium text-slate-600">
                     ${stackList.map((s) => escapeText(s)).join(' • ')}
                   </div>`
                 : ''
@@ -404,10 +424,17 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
                     href="${escapeText(project.repo_url)}"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition"
+                    data-external-link="true"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition"
                   >Ver no GitHub ↗</a>`
                 : ''
             }
+            <button
+              type="button"
+              id="xray-close-btn"
+              title="Fechar Raio-X Vivo (Esc)"
+              class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-700 text-xs font-semibold shadow-sm transition cursor-pointer shrink-0"
+            >✕ Fechar</button>
           </div>
         </header>
 
@@ -427,25 +454,41 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
                 ${renderArchitectureDiagram()}
               </div>
 
-              <!-- Trecho principal de código do bloco ativo -->
-              <div class="rounded-2xl overflow-hidden border border-slate-800 bg-[#0F172A] shadow-sm">
-                <div class="px-4 py-2.5 bg-[#1E293B] border-b border-slate-700/80 flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2 min-w-0">
-                    <span class="text-xs font-mono text-slate-200 truncate">${escapeText(activeBlock.code_title)}</span>
-                  </div>
-                  <div class="flex items-center gap-2 shrink-0">
-                    <span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-mono">
-                      ${escapeText(activeBlock.code_lang)}
-                    </span>
-                    <button
-                      type="button"
-                      id="xray-copy-code-btn"
-                      class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-[11px] font-semibold transition cursor-pointer"
-                    >${xrayState.copiedCode ? '✓ Copiado' : 'Copiar'}</button>
-                  </div>
-                </div>
-                <pre class="p-4 text-xs font-mono text-sky-100 overflow-x-auto leading-relaxed"><code>${escapeText(activeBlock.code_snippet)}</code></pre>
-              </div>
+              <!-- Trecho principal de código do bloco ativo (recolhível) -->
+              ${
+                xrayState.showCodePanel
+                  ? `<div class="rounded-2xl overflow-hidden border border-slate-800 bg-[#0F172A] shadow-sm">
+                      <div class="px-4 py-2.5 bg-[#1E293B] border-b border-slate-700/80 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <span class="text-xs font-mono text-slate-200 truncate">${escapeText(activeBlock.code_title)}</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                          <span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-mono">
+                            ${escapeText(activeBlock.code_lang)}
+                          </span>
+                          <button
+                            type="button"
+                            id="xray-copy-code-btn"
+                            class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-[11px] font-semibold transition cursor-pointer"
+                          >${xrayState.copiedCode ? '✓ Copiado' : 'Copiar'}</button>
+                          <button
+                            type="button"
+                            id="xray-toggle-code-btn"
+                            class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-semibold transition cursor-pointer"
+                          >✕ Ocultar</button>
+                        </div>
+                      </div>
+                      <pre class="p-4 text-xs font-mono text-sky-100 overflow-x-auto leading-relaxed"><code>${escapeText(activeBlock.code_snippet)}</code></pre>
+                    </div>`
+                  : `<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+                      <span class="text-xs text-slate-500 font-mono truncate">${escapeText(activeBlock.code_title)}</span>
+                      <button
+                        type="button"
+                        id="xray-toggle-code-btn"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition cursor-pointer shrink-0"
+                      >&lt;/&gt; Mostrar código</button>
+                    </div>`
+              }
             </div>
           </section>
 
@@ -642,15 +685,18 @@ function mountInlineTechXray({ stage, store, project, onBack }) {
         return;
       }
 
-      if (target.closest('#xray-back-btn')) {
+      if (target.closest('#xray-back-btn') || target.closest('#xray-close-btn')) {
         e.preventDefault();
         e.stopPropagation();
-        cleanup();
-        if (typeof onBack === 'function') {
-          onBack();
-        } else {
-          navigate('/tecnologia');
-        }
+        exitXray();
+        return;
+      }
+
+      if (target.closest('#xray-toggle-code-btn')) {
+        e.preventDefault();
+        e.stopPropagation();
+        xrayState.showCodePanel = !xrayState.showCodePanel;
+        renderXray();
         return;
       }
 
@@ -957,6 +1003,7 @@ export async function mount(stage, context = {}) {
                     href="${escapeText(project.repo_url)}"
                     target="_blank"
                     rel="noopener noreferrer"
+                    data-external-link="true"
                     class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition text-center"
                   >&lt;/&gt; Código</a>`
                 : `<button
