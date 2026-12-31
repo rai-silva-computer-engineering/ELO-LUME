@@ -16,16 +16,40 @@ export async function signInWithEmail(email, password) {
   return data;
 }
 
-export async function signUpWithEmail(email, password, fullName) {
+export async function signUpWithEmail(email, password, fullName, extraProfile = {}) {
   if (!isSupabaseConfigured) {
     throw new Error('Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no .env.local.');
   }
+
+  const profileMeta = {
+    full_name: fullName,
+    birth_date: extraProfile?.birthDate || null,
+    gender: extraProfile?.gender || null,
+    city_state: extraProfile?.cityState || null,
+    marital_status: extraProfile?.maritalStatus || null,
+    religion: extraProfile?.religion || null,
+    allow_affinity_matching: Boolean(extraProfile?.allowAffinityMatching),
+  };
+
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data: { full_name: fullName } },
+    options: { data: profileMeta },
   });
   if (error) throw error;
+
+  // Se o cadastro já retornar sessão ativa, persiste os dados na tabela public.profiles
+  if (data?.session && data?.user?.id) {
+    try {
+      await supabase
+        .from('profiles')
+        .update(profileMeta)
+        .eq('id', data.user.id);
+    } catch {
+      // Fallback silencioso caso a migração SQL ainda não tenha sido aplicada
+    }
+  }
+
   return data;
 }
 
