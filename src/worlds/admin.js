@@ -325,6 +325,15 @@ export async function mount(stage, context = {}) {
   }
 
   function render() {
+    const currentState = store?.getState?.() || {};
+    if (!currentState.profile && (currentState.loading || state.loading)) {
+      stage.innerHTML = `
+        <div class="max-w-xl mx-auto px-4 py-16 text-center space-y-3">
+          <div class="text-sm font-medium text-slate-500">Verificando permissões de administrador...</div>
+        </div>
+      `;
+      return;
+    }
     if (!isAdmin()) {
       stage.innerHTML = `
         <div class="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
@@ -393,7 +402,7 @@ export async function mount(stage, context = {}) {
           </div>
 
           <input
-            type="search"
+            type="text"
             id="admin-search-input"
             value="${escapeText(state.search)}"
             placeholder="Buscar por nome, instituição ou curso..."
