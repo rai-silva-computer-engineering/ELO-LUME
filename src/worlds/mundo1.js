@@ -1,6 +1,7 @@
 import * as dbModule from '../services/db.js';
 import { VISUAL_ASSETS } from '../assets/visualAssets.js';
 import { navigate } from '../core/router.js';
+import { openAuthModal } from '../components/authModal.js';
 import {
   renderEditorialHtml,
   hydrateEditorialDiagrams,
@@ -999,6 +1000,11 @@ export async function mount(stageElement, { store, services } = {}) {
   }
 
   async function openReader(book, fromStudio = false, skipPush = false) {
+    if (!state.user) {
+      showToast('Crie sua conta gratuita ou entre na EloLume para ler as obras da Biblioteca Viva.', 'info');
+      openAuthModal('signup');
+      return;
+    }
     if (fromStudio && !skipPush) {
       const saved = await saveCurrentPageIfNeeded(true);
       if (!saved) return;
@@ -3951,6 +3957,11 @@ export async function mount(stageElement, { store, services } = {}) {
       }
 
       if (action === 'read-showcase') {
+        if (!state.user) {
+          showToast('Crie sua conta gratuita ou entre na EloLume para ler as amostras e obras completas.', 'info');
+          openAuthModal('signup');
+          return;
+        }
         const book = SHOWCASE_BOOKS.find((b) => b.id === btn.dataset.bookId);
         if (book) {
           const fakeStructure = {
