@@ -1275,6 +1275,11 @@ export async function mount(stage, context = {}) {
   }
 
   function openXray(project, pushHistory = true) {
+    if (!getUser()) {
+      showToast('Crie sua conta gratuita ou entre na EloLume para explorar o Raio-X Vivo completo.', 'info');
+      openAuthModal('signup');
+      return;
+    }
     teardownXray();
     state.openCardMenuId = null;
     if (pushHistory) {
@@ -1972,7 +1977,25 @@ export async function mount(stage, context = {}) {
 
     if (state.tab === 'lab') {
       const labRoot = stage.querySelector('#tech-labs-root');
-      if (labRoot) {
+      if (labRoot && !getUser()) {
+        labRoot.innerHTML = `
+          <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-8 text-center max-w-lg mx-auto my-6 space-y-3">
+            <div class="text-2xl">🔒</div>
+            <h3 class="text-base font-bold text-slate-900">Laboratório exclusivo para membros</h3>
+            <p class="text-sm text-slate-600">
+              Crie sua conta gratuita na EloLume para experimentar circuitos lógicos, algoritmos e explicações com a LumeAI.
+            </p>
+            <div class="pt-2 flex items-center justify-center gap-2">
+              <button type="button" data-tech-auth-signup class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer">
+                Criar conta gratuita
+              </button>
+              <button type="button" data-tech-tab="projetos" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+                ← Voltar aos Projetos
+              </button>
+            </div>
+          </div>
+        `;
+      } else if (labRoot) {
         state.labCleanup = mountTechLabs({
           container: labRoot,
           initialLab: state.activeLab,
@@ -2088,9 +2111,19 @@ export async function mount(stage, context = {}) {
         return;
       }
 
+      if (e.target.closest('[data-tech-auth-signup]')) {
+        openAuthModal('signup');
+        return;
+      }
+
       const tabBtn = e.target.closest('[data-tech-tab]');
       if (tabBtn) {
         const nextTab = tabBtn.getAttribute('data-tech-tab');
+        if (nextTab === 'lab' && !getUser()) {
+          showToast('Crie sua conta gratuita ou entre na EloLume para usar o Laboratório Interativo.', 'info');
+          openAuthModal('signup');
+          return;
+        }
         state.tab = nextTab;
         const nextUrl =
           nextTab === 'lab'
@@ -2274,6 +2307,11 @@ export async function mount(stage, context = {}) {
 
       const labBtn = e.target.closest('[data-tech-open-lab]');
       if (labBtn) {
+        if (!getUser()) {
+          showToast('Crie sua conta gratuita ou entre na EloLume para usar o Laboratório Interativo.', 'info');
+          openAuthModal('signup');
+          return;
+        }
         const url = labBtn.getAttribute('data-tech-open-lab') || '';
         const nextLab = url.includes('lab=sort') ? 'sort' : 'logic';
         state.tab = 'lab';
