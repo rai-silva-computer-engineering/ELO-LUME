@@ -308,7 +308,7 @@ export function mountTechLabs({ container, initialLab = 'logic', signal }) {
     inputB: 0,
     // Simulador 2: Ordenação
     algo: 'bubble',
-    speedMs: 360,
+    speedMs: 340,
     baseArray: generateRandomArray(10),
     steps: [],
     stepIndex: 0,
