@@ -831,10 +831,10 @@ export async function listAuthorReviewQueue() {
   const { data, error } = await client
     .from('profiles')
     .select(
-      'id, full_name, avatar_url, is_author, author_cpf, author_area, author_study_status, author_qualification, author_semester, author_course, author_institution, author_registry, author_document_url, author_verification_status, author_ai_review, author_rejection_reason, author_reviewed_at, updated_at'
+      'id, full_name, avatar_url, is_author, author_cpf, author_area, author_study_status, author_qualification, author_semester, author_course, author_institution, author_registry, author_document_url, author_verification_status, author_ai_review, author_rejection_reason, author_reviewed_at'
     )
     .in('author_verification_status', ['pending_review', 'verified', 'rejected'])
-    .order('updated_at', { ascending: false });
+    .order('author_reviewed_at', { ascending: false, nullsFirst: true });
   if (error) throw error;
   return data || [];
 }
@@ -870,6 +870,154 @@ export async function adminSetAuthorVerification(profileId, { status, rejectionR
     .single();
   if (error) throw error;
   return data;
+}
+
+
+/* ===========================
+   MUNDO TECNOLOGIA — PROJETOS & DESAFIOS
+   =========================== */
+
+export async function listTechProjects({ area = null, includeDraftsForUserId = null } = {}) {
+  const client = ensureClient();
+  let query = client
+    .from('tech_projects')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (area && area !== 'Todos') {
+    query = query.eq('area', area);
+  }
+  if (!includeDraftsForUserId) {
+    query = query.eq('status', 'published');
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  return attachAuthorProfiles(data || [], 'author_id');
+}
+
+export async function getTechProject(projectId) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('tech_projects')
+    .select('*')
+    .eq('id', projectId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const [withAuthor] = await attachAuthorProfiles([data], 'author_id');
+  return withAuthor || data;
+}
+
+export async function createTechProject({
+  authorId,
+  title,
+  summary,
+  area = 'Sistemas',
+  stack = [],
+  repoUrl = null,
+  demoUrl = null,
+  architectureBlocks = [],
+  status = 'published',
+}) {
+  const client = ensureClient();
+  const cleanStack = Array.isArray(stack)
+    ? stack.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
+  const { data, error } = await client
+    .from('tech_projects')
+    .insert({
+      author_id: authorId,
+      title: String(title || '').trim(),
+      summary: String(summary || '').trim(),
+      area: String(area || 'Sistemas').trim(),
+      stack: cleanStack,
+      repo_url: repoUrl ? String(repoUrl).trim() : null,
+      demo_url: demoUrl ? String(demoUrl).trim() : null,
+      architecture_blocks: Array.isArray(architectureBlocks) ? architectureBlocks : [],
+      status: status === 'draft' ? 'draft' : 'published',
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  const [withAuthor] = await attachAuthorProfiles([data], 'author_id');
+  return withAuthor || data;
+}
+
+export async function updateTechProject(projectId, patch) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('tech_projects')
+    .update(patch)
+    .eq('id', projectId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  const [withAuthor] = await attachAuthorProfiles([data], 'author_id');
+  return withAuthor || data;
+}
+
+export async function deleteTechProject(projectId) {
+  const client = ensureClient();
+  const { error } = await client.from('tech_projects').delete().eq('id', projectId);
+  if (error) throw error;
+  return true;
+}
+
+export async function listTechChallenges() {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('tech_challenges')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return attachAuthorProfiles(data || [], 'author_id');
+}
+
+export async function createTechChallenge({
+  authorId,
+  title,
+  problemStatement,
+  beneficiary,
+  difficulty = 'Intermediário',
+  status = 'Aberto',
+}) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('tech_challenges')
+    .insert({
+      author_id: authorId,
+      title: String(title || '').trim(),
+      problem_statement: String(problemStatement || '').trim(),
+      beneficiary: String(beneficiary || '').trim(),
+      difficulty,
+      status,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  const [withAuthor] = await attachAuthorProfiles([data], 'author_id');
+  return withAuthor || data;
+}
+
+export async function updateTechChallenge(challengeId, patch) {
+  const client = ensureClient();
+  const { data, error } = await client
+    .from('tech_challenges')
+    .update(patch)
+    .eq('id', challengeId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  const [withAuthor] = await attachAuthorProfiles([data], 'author_id');
+  return withAuthor || data;
+}
+
+export async function deleteTechChallenge(challengeId) {
+  const client = ensureClient();
+  const { error } = await client.from('tech_challenges').delete().eq('id', challengeId);
+  if (error) throw error;
+  return true;
 }
 
 export const db = {
@@ -923,6 +1071,15 @@ export const db = {
   listAuthorReviewQueue,
   getAuthorDocumentSignedUrl,
   adminSetAuthorVerification,
+  listTechProjects,
+  getTechProject,
+  createTechProject,
+  updateTechProject,
+  deleteTechProject,
+  listTechChallenges,
+  createTechChallenge,
+  updateTechChallenge,
+  deleteTechChallenge,
 };
 
 export default db;
