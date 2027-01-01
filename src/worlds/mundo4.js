@@ -272,6 +272,7 @@ export async function mount(container, { store, services }) {
     nicheFilter: 'todos',
     showMoreFilters: false,
     // Compositor
+    composerExpanded: Boolean(initialDraft.draftText || initialDraft.ref),
     draftType: initialDraft.postType,
     draftWorld: initialDraft.world,
     draftNiche: initialDraft.niche,
@@ -1569,105 +1570,95 @@ export async function mount(container, { store, services }) {
       .filter((p) => p.post_type === 'duvida' && !p.has_solution && !state.hiddenPostIds.has(p.id))
       .slice(0, 3);
 
+    if (suggested.length === 0 && openDoubts.length === 0) {
+      return '';
+    }
+
     return `
       <aside class="hidden lg:block lg:col-span-3 space-y-4">
-        <!-- Sugestões de Pessoas por Afinidade -->
-        <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Pessoas para Conectar</h3>
-            <button type="button" data-social-tab="discover" class="text-[11px] font-semibold text-violet-700 hover:underline cursor-pointer">
-              Ver todos →
-            </button>
+        ${
+          suggested.length > 0
+            ? `
+          <!-- Sugestões de Pessoas por Afinidade -->
+          <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Pessoas para Conectar</h3>
+              <button type="button" data-social-tab="discover" class="text-[11px] font-semibold text-violet-700 hover:underline cursor-pointer">
+                Ver todos →
+              </button>
+            </div>
+            <div class="space-y-2.5">
+              ${suggested
+                .map((m) => {
+                  const busy = state.togglingFollowId === m.id;
+                  const reason =
+                    m._matchReasons[0] ||
+                    (m.allow_affinity_matching && m.religion) ||
+                    m.author_area ||
+                    'Membro EloLume';
+                  return `
+                    <div class="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        data-open-member-profile="${escapeText(m.id)}"
+                        class="flex items-center gap-2 min-w-0 text-left group cursor-pointer"
+                      >
+                        ${
+                          m.avatar_url
+                            ? `<img src="${escapeText(m.avatar_url)}" alt="${escapeText(m.full_name)}" class="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0" />`
+                            : `<span class="w-8 h-8 rounded-full bg-violet-100 text-violet-700 text-[11px] font-bold flex items-center justify-center shrink-0">${escapeText(
+                                getInitials(m.full_name)
+                              )}</span>`
+                        }
+                        <div class="min-w-0">
+                          <p class="text-xs font-bold text-slate-900 group-hover:text-violet-700 truncate">${escapeText(m.full_name || 'Membro')}</p>
+                          <p class="text-[10px] ${m._matchScore > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-500'} truncate">
+                            ${m._matchScore > 0 ? '✨ ' : ''}${escapeText(reason)}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        data-toggle-follow="${escapeText(m.id)}"
+                        ${busy ? 'disabled' : ''}
+                        class="px-2.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-600 text-violet-700 hover:text-white border border-violet-200 text-[11px] font-semibold transition cursor-pointer shrink-0"
+                      >${busy ? '...' : '+ Seguir'}</button>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
           </div>
-          ${
-            suggested.length === 0
-              ? `<p class="text-xs text-slate-400">Você já está conectado com os membros sugeridos.</p>`
-              : `<div class="space-y-2.5">
-                   ${suggested
-                     .map((m) => {
-                       const busy = state.togglingFollowId === m.id;
-                       const reason =
-                         m._matchReasons[0] ||
-                         (m.allow_affinity_matching && m.religion) ||
-                         m.author_area ||
-                         'Membro EloLume';
-                       return `
-                         <div class="flex items-center justify-between gap-2">
-                           <button
-                             type="button"
-                             data-open-member-profile="${escapeText(m.id)}"
-                             class="flex items-center gap-2 min-w-0 text-left group cursor-pointer"
-                           >
-                             ${
-                               m.avatar_url
-                                 ? `<img src="${escapeText(m.avatar_url)}" alt="${escapeText(m.full_name)}" class="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0" />`
-                                 : `<span class="w-8 h-8 rounded-full bg-violet-100 text-violet-700 text-[11px] font-bold flex items-center justify-center shrink-0">${escapeText(
-                                     getInitials(m.full_name)
-                                   )}</span>`
-                             }
-                             <div class="min-w-0">
-                               <p class="text-xs font-bold text-slate-900 group-hover:text-violet-700 truncate">${escapeText(m.full_name || 'Membro')}</p>
-                               <p class="text-[10px] ${m._matchScore > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-500'} truncate">
-                                 ${m._matchScore > 0 ? '✨ ' : ''}${escapeText(reason)}
-                               </p>
-                             </div>
-                           </button>
-                           <button
-                             type="button"
-                             data-toggle-follow="${escapeText(m.id)}"
-                             ${busy ? 'disabled' : ''}
-                             class="px-2.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-600 text-violet-700 hover:text-white border border-violet-200 text-[11px] font-semibold transition cursor-pointer shrink-0"
-                           >${busy ? '...' : '+ Seguir'}</button>
-                         </div>
-                       `;
-                     })
-                     .join('')}
-                 </div>`
-          }
-        </div>
+        `
+            : ''
+        }
 
-        <!-- Dúvidas em Aberto -->
-        <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 space-y-3">
-          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">🆘 Dúvidas em Aberto</h3>
-          ${
-            openDoubts.length === 0
-              ? `<p class="text-xs text-slate-400">Nenhuma dúvida pendente no momento.</p>`
-              : `<div class="space-y-2">
-                   ${openDoubts
-                     .map(
-                       (d) => `
-                     <button
-                       type="button"
-                       data-jump-post="${escapeText(d.id)}"
-                       class="w-full text-left p-2.5 rounded-xl bg-rose-50/60 hover:bg-rose-50 border border-rose-200/70 transition space-y-1 cursor-pointer"
-                     >
-                       <p class="text-xs font-semibold text-slate-800 line-clamp-2">${escapeText(d.content || d.body || '')}</p>
-                       <p class="text-[10px] text-rose-700 font-semibold">por ${escapeText(d.author?.full_name || 'Membro')} · Ajudar →</p>
-                     </button>
-                   `
-                     )
-                     .join('')}
-                 </div>`
-          }
-        </div>
-
-        <!-- Status LGPD -->
-        <div class="rounded-2xl bg-[#F5F3FF]/70 border border-violet-200/80 p-4 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-bold text-slate-900">Privacidade LGPD</span>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${
-              myProfile.allow_affinity_matching
-                ? 'bg-emerald-100 text-emerald-800'
-                : 'bg-white text-slate-600 border border-slate-200'
-            }">${myProfile.allow_affinity_matching ? 'Afinidades ativas' : 'Modo privado'}</span>
+        ${
+          openDoubts.length > 0
+            ? `
+          <!-- Dúvidas em Aberto -->
+          <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 space-y-3">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">🆘 Dúvidas em Aberto</h3>
+            <div class="space-y-2">
+              ${openDoubts
+                .map(
+                  (d) => `
+                <button
+                  type="button"
+                  data-jump-post="${escapeText(d.id)}"
+                  class="w-full text-left p-2.5 rounded-xl bg-rose-50/60 hover:bg-rose-50 border border-rose-200/70 transition space-y-1 cursor-pointer"
+                >
+                  <p class="text-xs font-semibold text-slate-800 line-clamp-2">${escapeText(d.content || d.body || '')}</p>
+                  <p class="text-[10px] text-rose-700 font-semibold">por ${escapeText(d.author?.full_name || 'Membro')} · Ajudar →</p>
+                </button>
+              `
+                )
+                .join('')}
+            </div>
           </div>
-          <p class="text-[11px] text-slate-600 leading-relaxed">
-            Você decide quais afinidades ficam visíveis para conectar pessoas com valores parecidos.
-          </p>
-          <button type="button" data-go-route="/perfil" class="text-[11px] font-bold text-violet-700 hover:underline cursor-pointer">
-            Gerenciar no meu Perfil →
-          </button>
-        </div>
+        `
+            : ''
+        }
       </aside>
     `;
   }
@@ -1988,23 +1979,53 @@ export async function mount(container, { store, services }) {
         <div class="space-y-4">
           ${
             state.activeTab === 'feed'
-              ? `
+              ? !state.composerExpanded
+                ? `
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm flex items-center gap-3">
+              ${
+                getMyProfile().avatar_url
+                  ? `<img src="${escapeText(getMyProfile().avatar_url)}" alt="${escapeText(getMyProfile().full_name || 'Você')}" class="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0" />`
+                  : `<span class="w-9 h-9 rounded-full bg-violet-100 text-violet-700 text-xs font-bold flex items-center justify-center shrink-0">${escapeText(
+                      getInitials(getMyProfile().full_name || user?.email || 'E')
+                    )}</span>`
+              }
+              <button
+                type="button"
+                id="social-expand-composer"
+                class="flex-1 text-left px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/90 text-xs sm:text-sm text-slate-500 transition cursor-pointer"
+              >No que você está pensando?</button>
+              <button
+                type="button"
+                id="social-expand-composer-photo"
+                class="px-3 py-2 rounded-xl bg-slate-50 hover:bg-violet-50 border border-slate-200 hover:border-violet-200 text-xs font-semibold text-slate-600 hover:text-violet-700 transition cursor-pointer shrink-0"
+              >📷 Foto</button>
+            </div>
+          `
+                : `
             <form id="social-post-form" class="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-3">
-              <div class="flex flex-wrap items-center gap-1.5">
-                ${POST_TYPES.map((t) => {
-                  const active = state.draftType === t.id;
-                  return `
-                    <button
-                      type="button"
-                      data-draft-type="${t.id}"
-                      class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
-                        active
-                          ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }"
-                    >${t.icon} ${escapeText(t.shortLabel)}</button>
-                  `;
-                }).join('')}
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${POST_TYPES.map((t) => {
+                    const active = state.draftType === t.id;
+                    return `
+                      <button
+                        type="button"
+                        data-draft-type="${t.id}"
+                        class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                          active
+                            ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }"
+                      >${t.icon} ${escapeText(t.shortLabel)}</button>
+                    `;
+                  }).join('')}
+                </div>
+                <button
+                  type="button"
+                  id="social-collapse-composer"
+                  title="Recolher"
+                  class="px-2 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                >✕</button>
               </div>
 
               ${
@@ -2075,28 +2096,20 @@ export async function mount(container, { store, services }) {
               : ''
           }
 
-          <!-- Barra de Busca + Filtros do Feed -->
-          <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-3.5 space-y-2.5">
-            <div class="flex items-center gap-2">
-              <input
-                type="text"
-                id="social-feed-search"
-                value="${escapeText(state.searchQuery)}"
-                placeholder="Buscar no feed por texto, @autor ou assunto..."
-                class="flex-1 rounded-xl bg-slate-50 focus:bg-white border border-slate-200 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-violet-500"
-              />
+          <!-- Filtros limpos do Feed (sem barra de busca duplicada) -->
+          <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-3 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-1.5">${typeFilterBtns}</div>
               <button
                 type="button"
                 id="social-toggle-more-filters"
-                class="px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
+                class="px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
                   state.showMoreFilters || state.worldFilter !== 'todos' || state.nicheFilter !== 'todos'
                     ? 'bg-violet-50 border-violet-300 text-violet-700'
                     : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                 }"
               >Filtros ▾</button>
             </div>
-
-            <div class="flex flex-wrap gap-1.5">${typeFilterBtns}</div>
 
             ${
               state.showMoreFilters
@@ -2118,14 +2131,17 @@ export async function mount(container, { store, services }) {
       `;
     }
 
+    const rightRailHtml = isDmTab ? '' : renderRightSidebar(user);
+    const hasRightRail = Boolean(rightRailHtml);
+
     container.innerHTML = `
       <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           ${renderLeftSidebar(user)}
-          <main class="${isDmTab ? 'lg:col-span-9' : 'lg:col-span-6'} min-w-0">
+          <main class="${hasRightRail ? 'lg:col-span-6' : 'lg:col-span-9 max-w-3xl w-full'} min-w-0">
             ${centerHtml}
           </main>
-          ${isDmTab ? '' : renderRightSidebar(user)}
+          ${rightRailHtml}
         </div>
       </section>
 
@@ -2205,6 +2221,32 @@ export async function mount(container, { store, services }) {
         } else if (nextTab === 'discover' && state.members.length === 0) {
           loadNetworkData();
         }
+        return;
+      }
+
+      if (event.target.closest('#social-expand-composer')) {
+        state.composerExpanded = true;
+        render();
+        setTimeout(() => {
+          const area = container.querySelector('#social-post-body');
+          if (area) area.focus();
+        }, 30);
+        return;
+      }
+
+      if (event.target.closest('#social-expand-composer-photo')) {
+        state.composerExpanded = true;
+        render();
+        setTimeout(() => {
+          const fileInput = container.querySelector('#social-photo-input');
+          if (fileInput) fileInput.click();
+        }, 40);
+        return;
+      }
+
+      if (event.target.closest('#social-collapse-composer')) {
+        state.composerExpanded = false;
+        render();
         return;
       }
 
@@ -2739,6 +2781,7 @@ export async function mount(container, { store, services }) {
           state.draftText = '';
           state.draftRef = null;
           state.draftMention = '';
+          state.composerExpanded = false;
           clearPhotoPreview();
           if (window.location.search) {
             window.history.replaceState({}, '', '/social');
