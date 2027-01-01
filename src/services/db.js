@@ -250,12 +250,72 @@ export async function toggleFollow({ followerId, followingId, followerName = 'Al
   return true;
 }
 
+function sanitizePublicAffinities(row) {
+  if (!row) return null;
+  const allow = Boolean(row.allow_affinity_matching);
+  return {
+    ...row,
+    allow_affinity_matching: allow,
+    gender: allow ? (row.gender || null) : null,
+    city_state: allow ? (row.city_state || null) : null,
+    marital_status: allow ? (row.marital_status || null) : null,
+    religion: allow ? (row.religion || null) : null,
+  };
+}
+
+export async function listCommunityMembers({ excludeUserId = null, limit = 60 } = {}) {
+  const client = ensureClient();
+  const fullCols =
+    'id, full_name, avatar_url, bio, author_area, author_verification_status, gender, city_state, marital_status, religion, allow_affinity_matching';
+  const basicCols = 'id, full_name, avatar_url, bio, author_area, author_verification_status';
+
+  let req = client
+    .from('profiles')
+    .select(fullCols)
+    .order('full_name', { ascending: true })
+    .limit(limit);
+  if (excludeUserId) req = req.neq('id', excludeUserId);
+
+  let { data, error } = await req;
+  if (error) {
+    let fallback = client
+      .from('profiles')
+      .select(basicCols)
+      .order('full_name', { ascending: true })
+      .limit(limit);
+    if (excludeUserId) fallback = fallback.neq('id', excludeUserId);
+    const res2 = await fallback;
+    if (res2.error) throw res2.error;
+    data = res2.data || [];
+  }
+
+  return (data || [])
+    .filter((p) => p && p.id)
+    .map((p) => sanitizePublicAffinities(p));
+}
+
 export async function getPublicMemberSummary(memberId) {
   const client = ensureClient();
   if (!memberId) return null;
 
+  const fullProfileReq = async () => {
+    const res = await client
+      .from('profiles')
+      .select(
+        'id, full_name, avatar_url, bio, author_area, author_verification_status, gender, city_state, marital_status, religion, allow_affinity_matching'
+      )
+      .eq('id', memberId)
+      .maybeSingle();
+    if (!res.error) return res;
+    return client
+      .from('profiles')
+      .select('id, full_name, avatar_url, bio, author_area, author_verification_status')
+      .eq('id', memberId)
+      .maybeSingle();
+  };
+
   const [profileRes, booksRes, projectsRes, followersRes, followingRes, solutionsRes] = await Promise.all([
-    client.from('profiles').select('id, full_name, avatar_url, bio, author_verification_status').eq('id', memberId).maybeSingle(),
+    fullProfileReq(),
     client.from('books').select('id, title, category, cover_url').eq('author_id', memberId).eq('status', 'published').order('created_at', { ascending: false }).limit(8),
     client.from('tech_projects').select('id, title, area').eq('author_id', memberId).eq('status', 'published').order('created_at', { ascending: false }).limit(8),
     client.from('user_follows').select('follower_id', { count: 'exact', head: true }).eq('following_id', memberId),
@@ -263,8 +323,10 @@ export async function getPublicMemberSummary(memberId) {
     client.from('post_comments').select('id', { count: 'exact', head: true }).eq('author_id', memberId).eq('is_solution', true),
   ]);
 
+  const rawProfile = profileRes.data || { id: memberId, full_name: 'Membro EloLume', avatar_url: '', bio: '' };
+
   return {
-    profile: profileRes.data || { id: memberId, full_name: 'Membro EloLume', avatar_url: '', bio: '' },
+    profile: sanitizePublicAffinities(rawProfile),
     books: booksRes.error ? [] : (booksRes.data || []),
     projects: projectsRes.error ? [] : (projectsRes.data || []),
     followersCount: followersRes.error ? 0 : (followersRes.count || 0),
@@ -388,6 +450,29 @@ export async function createPost({
   if (error) throw error;
   const [enriched] = await attachAuthorProfiles([data], 'author_id');
   return { ...enriched, reactions: [], comments_count: 0, has_solution: false };
+}
+
+export async function updatePost(postId, content) {
+  const client = ensureClient();
+  const cleanText = String(content || '').trim();
+  if (!postId || !cleanText) throw new Error('O texto da publicação não pode ficar vazio.');
+  let { data, error } = await client
+    .from('posts')
+    .update({ content: cleanText, body: cleanText })
+    .eq('id', postId)
+    .select('*')
+    .maybeSingle();
+  if (error) {
+    const res2 = await client
+      .from('posts')
+      .update({ content: cleanText })
+      .eq('id', postId)
+      .select('*')
+      .maybeSingle();
+    if (res2.error) throw res2.error;
+    data = res2.data;
+  }
+  return data;
 }
 
 export async function deletePost(postId) {
@@ -1489,10 +1574,12 @@ export const db = {
   createNotification,
   listMyFollowingIds,
   toggleFollow,
+  listCommunityMembers,
   getPublicMemberSummary,
   uploadSocialImage,
   listPosts,
   createPost,
+  updatePost,
   deletePost,
   togglePostReaction,
   listPostComments,
