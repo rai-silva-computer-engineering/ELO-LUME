@@ -17,7 +17,7 @@ function formatBreadcrumbHtml(breadcrumb, currentRoute) {
     return `
       <span class="text-slate-500 font-medium">Universo</span>
       <span class="text-slate-300 mx-1.5">›</span>
-      <span class="text-slate-900 font-semibold">Dashboard</span>
+      <span class="text-slate-900 font-semibold">Início</span>
     `;
   }
   const parts = String(breadcrumb || 'Universo')
@@ -427,9 +427,91 @@ export function initHeader(container, store) {
           navigate('/editorial');
           setTimeout(() => {
             window.dispatchEvent(new CustomEvent('elolume:editorial-search', { detail: { query: q } }));
-          }, 120);
+            renderMobileBottomNav(state);
+  }, 120);
+          renderMobileBottomNav(state);
+  }
+        renderMobileBottomNav(state);
+  }
+      renderMobileBottomNav(state);
+  });
+    renderMobileBottomNav(state);
+  }
+
+  function renderMobileBottomNav(state) {
+    let navEl = document.getElementById('elolume-mobile-nav');
+    if (!navEl) {
+      navEl = document.createElement('nav');
+      navEl.id = 'elolume-mobile-nav';
+      navEl.setAttribute('aria-label', 'Navegação principal no celular');
+      document.body.appendChild(navEl);
+    }
+
+    const route = state.currentRoute || '/';
+    const user = state.user;
+    const items = [
+      {
+        route: '/',
+        label: 'Início',
+        active: route === '/',
+        icon: '<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>',
+      },
+      {
+        route: '/editorial',
+        label: 'Editorial',
+        active: route.startsWith('/editorial'),
+        icon: '<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v18H4.5A2.5 2.5 0 0 1 2 18.5z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v18h7.5a2.5 2.5 0 0 0 2.5-2.5z"/></svg>',
+      },
+      {
+        route: '/tecnologia',
+        label: 'Tecnologia',
+        active: route.startsWith('/tecnologia'),
+        icon: '<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
+      },
+      {
+        route: '/social',
+        label: 'Social',
+        active: route.startsWith('/social'),
+        icon: '<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+      },
+      {
+        route: user ? '/perfil' : '__login__',
+        label: user ? 'Perfil' : 'Entrar',
+        active: route.startsWith('/perfil'),
+        icon: '<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+      },
+    ];
+
+    navEl.innerHTML = items
+      .map(
+        (item) => `
+        <button
+          type="button"
+          data-mobile-nav-route="${item.route}"
+          class="flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl transition cursor-pointer ${
+            item.active
+              ? 'text-blue-700 font-bold'
+              : 'text-slate-500 hover:text-slate-800 font-medium'
+          }"
+        >
+          <span class="px-3 py-1 rounded-full transition ${
+            item.active ? 'bg-blue-50 text-blue-700' : ''
+          }">${item.icon}</span>
+          <span class="text-[10px] leading-tight">${item.label}</span>
+        </button>
+      `
+      )
+      .join('');
+
+    navEl.querySelectorAll('[data-mobile-nav-route]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-mobile-nav-route');
+        if (target === '__login__') {
+          openAuthModal('login');
+          return;
         }
-      }
+        if (target) navigate(target);
+      });
     });
   }
 
