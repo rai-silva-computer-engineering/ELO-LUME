@@ -4,6 +4,56 @@ import { openAuthModal } from '../components/authModal.js';
 import { showToast } from '../components/toast.js';
 import { getSession } from '../services/auth.js';
 import { supabase } from '../services/supabase.js';
+import * as dbModule from '../services/db.js';
+import {
+  renderEditorialHtml,
+  hydrateEditorialDiagrams,
+  EDITORIAL_SNIPPETS,
+} from '../services/editorialRenderer.js';
+
+const STORAGE_VIDEOS_KEY = 'elolume_videos_v1';
+
+const EDU_RICH_TOOLBAR = [
+  { key: 'formula_block', label: 'Σ Fórmula' },
+  { key: 'formula_inline', label: 'x Inline' },
+  { key: 'diagram', label: '◆ Diagrama' },
+  { key: 'table', label: '⊞ Tabela' },
+  { key: 'code', label: '</> Código' },
+  { key: 'quote', label: '" Citação' },
+  { key: 'heading', label: 'H2' },
+  { key: 'bold', label: 'B' },
+];
+
+function loadMundoVideosCatalog() {
+  try {
+    const raw = localStorage.getItem(STORAGE_VIDEOS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function registerVideoInMundoVideos({ title, url, area, authorName }) {
+  if (!url || !title) return;
+  try {
+    const list = loadMundoVideosCatalog();
+    if (list.some((v) => v.url === url)) return;
+    list.unshift({
+      id: 'vid-edu-' + Date.now(),
+      title: title.trim(),
+      channel: authorName || 'Educador EloLume',
+      topic: area || 'Educação',
+      duration: 'Aula',
+      url: url.trim(),
+      watched: false,
+      notes: 'Aula publicada no Mundo Educação da EloLume.',
+    });
+    localStorage.setItem(STORAGE_VIDEOS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage limits
+  }
+}
 
 const OFFICIAL_TRACKS = [
   {
@@ -336,6 +386,20 @@ function ensureEduStyles() {
     .edu3-fb { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; }
     .edu3-fb-ok { background: #e6f4ef; color: #164e44; border: 1px solid #a8d5c8; }
     .edu3-fb-warn { background: #fdf6e7; color: #7c5617; border: 1px solid #e9d5a1; }
+    .edu3-toolbar {
+      display: flex; flex-wrap: wrap; gap: 5px; align-items: center;
+      padding: 6px 8px; background: #f8fafc; border: 1px solid #cfd8e5;
+      border-bottom: none; border-radius: 10px 10px 0 0;
+    }
+    .edu3-tool-btn {
+      border: 1px solid #dce3ee; background: #fff; color: #334155;
+      font-size: 11.5px; font-weight: 700; padding: 4px 8px; border-radius: 7px; cursor: pointer;
+    }
+    .edu3-tool-btn:hover { background: #eef6f4; border-color: #9ecfc3; color: #164e44; }
+    .edu3-rich-preview {
+      border: 1px solid #cfd8e5; border-radius: 0 0 10px 10px; padding: 14px;
+      background: #fff; min-height: 120px; font-size: 14px; line-height: 1.6;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -390,6 +454,10 @@ export function mount(stageElement, context = {}) {
     stLBookId: '',
     stLPageNum: '',
     stLBookNote: '',
+    stLPreview: false,
+    stLUploadingImg: false,
+    stLSyncToVideos: false,
+    mundoVideos: loadMundoVideosCatalog(),
     stSaving: false,
 
     // Convite Institucional (entrar / gerar)
@@ -743,13 +811,19 @@ export function mount(stageElement, context = {}) {
 
           ${
             embedUrl
-              ? `<div class="edu3-video"><iframe src="${embedUrl}" title="${escapeText(node.title)}" allowfullscreen loading="lazy"></iframe></div>`
+              ? `<div class="edu3-video"><iframe src="${embedUrl}" title="${escapeText(node.title)}" allowfullscreen loading="lazy"></iframe></div>
+                 <div style="display:flex; justify-content:flex-end; margin:-6px 0 12px;">
+                   <button class="edu3-btn edu3-btn-outline" data-edu-nav="/videos" style="padding:5px 10px; font-size:12px;">Abrir Mundo Vídeos da EloLume →</button>
+                 </div>`
               : node.videoUrl
-                ? `<div style="margin:10px 0;"><a href="${escapeText(node.videoUrl)}" target="_blank" rel="noopener noreferrer" class="edu3-btn edu3-btn-outline">▶ Abrir vídeo da aula</a></div>`
+                ? `<div style="margin:10px 0; display:flex; gap:8px; flex-wrap:wrap;">
+                     <a href="${escapeText(node.videoUrl)}" target="_blank" rel="noopener noreferrer" class="edu3-btn edu3-btn-outline">▶ Abrir vídeo da aula</a>
+                     <button class="edu3-btn edu3-btn-outline" data-edu-nav="/videos">Mundo Vídeos →</button>
+                   </div>`
                 : ''
           }
 
-          <div style="font-size:14.5px; color:#1e293b; line-height:1.65; white-space:pre-line;">${escapeText(node.summary)}</div>
+          <div class="elolume-rich-prose" style="font-size:14.5px; color:#1e293b; line-height:1.65;">${renderEditorialHtml(node.summary || '')}</div>
           ${
             node.example
               ? `<div style="margin-top:12px; padding:12px 14px; border-radius:11px; background:#f8fafc; border:1px solid #e2e8f0; font-size:13.5px; color:#334155;"><strong>Exemplo concreto:</strong> ${escapeText(node.example)}</div>`
@@ -848,12 +922,48 @@ export function mount(stageElement, context = {}) {
               <input id="st-l-title" value="${escapeText(state.stLTitle)}" placeholder="Ex.: Aula 01 — Fundamentos e Exemplos" />
             </div>
             <div class="edu3-field">
-              <label>Vídeo YouTube (opcional)</label>
-              <input id="st-l-video" value="${escapeText(state.stLVideo)}" placeholder="https://youtube.com/watch?v=..." />
+              <label>Vídeo da Aula — Mundo Vídeos da EloLume ou link externo (opcional)</label>
+              ${
+                state.mundoVideos.length
+                  ? `<select id="st-l-video-pick" style="margin-bottom:6px;">
+                      <option value="">Escolher vídeo já publicado no Mundo Vídeos...</option>
+                      ${state.mundoVideos
+                        .map(
+                          (v) =>
+                            `<option value="${escapeText(v.url || '')}" ${state.stLVideo === v.url ? 'selected' : ''}>${escapeText(v.title || 'Vídeo EloLume')}</option>`
+                        )
+                        .join('')}
+                    </select>`
+                  : ''
+              }
+              <input id="st-l-video" value="${escapeText(state.stLVideo)}" placeholder="Cole o link do vídeo (YouTube ou URL do Mundo Vídeos)" />
+              <label style="display:flex; align-items:center; gap:7px; margin-top:6px; font-weight:600; font-size:12px; color:#475569; cursor:pointer;">
+                <input type="checkbox" id="st-l-sync-videos" ${state.stLSyncToVideos ? 'checked' : ''} style="width:auto;" />
+                Também listar este vídeo no Mundo Vídeos da EloLume
+              </label>
             </div>
+
             <div class="edu3-field">
-              <label>Conteúdo da Aula</label>
-              <textarea id="st-l-body" rows="3" placeholder="Explique passo a passo pela raiz...">${escapeText(state.stLBody)}</textarea>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <label style="margin:0;">Conteúdo da Aula (Editor Rico — Fórmulas, Diagramas, Código e Imagens)</label>
+                <button type="button" class="edu3-tool-btn" id="st-l-toggle-preview">
+                  ${state.stLPreview ? '✎ Voltar a editar' : '👁 Pré-visualizar'}
+                </button>
+              </div>
+              <div class="edu3-toolbar">
+                ${EDU_RICH_TOOLBAR.map(
+                  (btn) => `<button type="button" class="edu3-tool-btn" data-edu-snippet="${btn.key}">${btn.label}</button>`
+                ).join('')}
+                <button type="button" class="edu3-tool-btn" id="st-l-upload-img-btn" ${state.stLUploadingImg ? 'disabled' : ''}>
+                  ${state.stLUploadingImg ? 'Enviando...' : '🖼 Subir Imagem'}
+                </button>
+                <input id="st-l-img-file" type="file" accept="image/*" style="display:none;" />
+              </div>
+              ${
+                state.stLPreview
+                  ? `<div class="edu3-rich-preview elolume-rich-prose">${renderEditorialHtml(state.stLBody || '*Digite o conteúdo da aula para pré-visualizar fórmulas, diagramas e imagens.*')}</div>`
+                  : `<textarea id="st-l-body" rows="6" style="border-radius:0 0 10px 10px;" placeholder="Use a barra acima para inserir fórmulas matemáticas (LaTeX), diagramas, tabelas, blocos de código e imagens...">${escapeText(state.stLBody)}</textarea>`
+              }
             </div>
             <div class="edu3-field">
               <label>Pergunta do Teste Feynman (LumeAI)</label>
@@ -1419,6 +1529,7 @@ export function mount(stageElement, context = {}) {
         ${openedTrack ? renderTrackDetail(openedTrack) : state.portalMode === 'campus' ? renderCampusWorld() : renderOpenWorld()}
       </div>
     `;
+    hydrateEditorialDiagrams(stageElement).catch(() => {});
   }
 
   async function saveTrack({ mode, targetStatus }) {
@@ -1606,6 +1717,38 @@ export function mount(stageElement, context = {}) {
         return;
       }
 
+      const snipBtn = e.target.closest('[data-edu-snippet]');
+      if (snipBtn) {
+        const key = snipBtn.getAttribute('data-edu-snippet');
+        const snip = EDITORIAL_SNIPPETS?.[key];
+        const textToInsert = typeof snip === 'string' ? snip : snip?.template || snip?.snippet || '';
+        if (textToInsert) {
+          const ta = stageElement.querySelector('#st-l-body');
+          if (ta && !state.stLPreview) {
+            const start = ta.selectionStart ?? state.stLBody.length;
+            const end = ta.selectionEnd ?? state.stLBody.length;
+            state.stLBody = state.stLBody.slice(0, start) + textToInsert + state.stLBody.slice(end);
+          } else {
+            state.stLBody = (state.stLBody ? state.stLBody + '\n\n' : '') + textToInsert;
+            state.stLPreview = false;
+          }
+          render();
+        }
+        return;
+      }
+
+      if (e.target.closest('#st-l-toggle-preview')) {
+        state.stLPreview = !state.stLPreview;
+        render();
+        return;
+      }
+
+      if (e.target.closest('#st-l-upload-img-btn')) {
+        const input = stageElement.querySelector('#st-l-img-file');
+        if (input) input.click();
+        return;
+      }
+
       if (e.target.closest('#st-add-lesson')) {
         if (!state.stLTitle.trim() || !state.stLBody.trim()) {
           showToast('Preencha o título e o conteúdo da aula.', 'error');
@@ -1628,7 +1771,18 @@ export function mount(stageElement, context = {}) {
         state.stLFeynman = '';
         state.stLBookId = '';
         state.stLPageNum = '';
+        if (state.stLSyncToVideos && state.stLVideo.trim()) {
+          registerVideoInMundoVideos({
+            title: state.stLTitle.trim(),
+            url: state.stLVideo.trim(),
+            area: state.stArea,
+            authorName: getProfile()?.full_name || 'Educador EloLume',
+          });
+          state.mundoVideos = loadMundoVideosCatalog();
+        }
         state.stLBookNote = '';
+        state.stLPreview = false;
+        state.stLSyncToVideos = false;
         showToast('Aula adicionada!', 'success');
         render();
         return;
@@ -1815,6 +1969,44 @@ export function mount(stageElement, context = {}) {
       if (id === 'st-area') state.stArea = e.target.value;
       if (id === 'st-level') state.stLevel = e.target.value;
       if (id === 'st-l-book') state.stLBookId = e.target.value;
+      if (id === 'st-l-video-pick' && e.target.value) {
+        state.stLVideo = e.target.value;
+        render();
+      }
+      if (id === 'st-l-sync-videos') {
+        state.stLSyncToVideos = Boolean(e.target.checked);
+      }
+      if (id === 'st-l-img-file') {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const user = getUser();
+        if (!user) {
+          openAuthModal('login');
+          return;
+        }
+        state.stLUploadingImg = true;
+        render();
+        try {
+          const db = dbModule?.default || dbModule;
+          const folderKey = state.activeInstitutionId || 'educacao-aulas';
+          const url = db?.uploadBookImage
+            ? await db.uploadBookImage(user.id, folderKey, file)
+            : '';
+          if (url) {
+            state.stLBody = `${state.stLBody ? state.stLBody + '\n\n' : ''}![${file.name.replace(/\.[^.]+$/, '')}](${url})\n`;
+            state.stLPreview = false;
+            showToast('Imagem inserida na aula!', 'success');
+          } else {
+            state.stLBody = `${state.stLBody ? state.stLBody + '\n\n' : ''}![Descrição da imagem](https://)\n`;
+            showToast('Modelo de imagem inserido no texto.', 'info');
+          }
+        } catch (err) {
+          showToast(err?.message || 'Não foi possível enviar a imagem agora.', 'error');
+        } finally {
+          state.stLUploadingImg = false;
+          render();
+        }
+      }
       if (id === 'inst-inv-role') state.newInviteRole = e.target.value;
       if (id === 'campus-switch-inst') {
         state.activeInstitutionId = e.target.value;
