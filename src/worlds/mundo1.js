@@ -153,6 +153,149 @@ function countWords(text) {
   return clean.split(/\s+/).length;
 }
 
+const BOOK_FORMATS = [
+  {
+    key: 'bolso_12x18',
+    label: 'Bolso (Pocket)',
+    size: '12 × 18 cm',
+    linesRange: '20–23 linhas (máx. 25)',
+    targetLines: 25,
+    targetWords: 220,
+    charsPerLine: 44,
+    hint: 'Livros curtos, devocionais, bolso',
+  },
+  {
+    key: 'leitura_14x21',
+    label: 'Leitura (Tradicional)',
+    size: '14 × 21 cm',
+    linesRange: '30–32 linhas (máx. 35)',
+    targetLines: 35,
+    targetWords: 320,
+    charsPerLine: 56,
+    hint: 'Literatura, teologia, psicologia, biografia',
+  },
+  {
+    key: 'tecnico_a4',
+    label: 'Técnico / Grande (A4)',
+    size: '21 × 29,7 cm',
+    linesRange: '45–50 linhas (máx. 55)',
+    targetLines: 55,
+    targetWords: 620,
+    charsPerLine: 82,
+    hint: 'Engenharia, manuais técnicos, cursos completos',
+  },
+];
+
+function getBookFormatMeta(formatKey) {
+  return BOOK_FORMATS.find((f) => f.key === formatKey) || BOOK_FORMATS[1];
+}
+
+function estimatePageMetrics(content, formatKey) {
+  const fmt = getBookFormatMeta(formatKey);
+  const raw = String(content || '');
+  const words = countWords(raw);
+  if (!raw.trim()) {
+    return {
+      fmt,
+      words: 0,
+      lines: 0,
+      mediaCount: 0,
+      pct: 0,
+      status: 'ok',
+    };
+  }
+
+  let lines = 0;
+  let mediaCount = 0;
+  const rawLines = raw.split(/\r?\n/);
+  let inCode = false;
+  let inMermaid = false;
+
+  for (const line of rawLines) {
+    const t = line.trim();
+    if (t.startsWith('```')) {
+      if (!inCode) {
+        inCode = true;
+        inMermaid = t.toLowerCase().includes('mermaid');
+        if (inMermaid) {
+          lines += 9;
+          mediaCount += 1;
+        } else {
+          lines += 2;
+        }
+      } else {
+        inCode = false;
+        inMermaid = false;
+      }
+      continue;
+    }
+    if (inCode) {
+      if (!inMermaid) lines += 1;
+      continue;
+    }
+    if (!t) continue;
+    if (/^!\[[^\]]*\]\([^)]+\)/.test(t)) {
+      lines += 8;
+      mediaCount += 1;
+      continue;
+    }
+    if (t.startsWith('$$')) {
+      lines += 2;
+      continue;
+    }
+    if (/^#{1,3}\s+/.test(t)) {
+      lines += 2;
+      continue;
+    }
+    if (t.startsWith('|') && t.endsWith('|')) {
+      lines += 1.2;
+      continue;
+    }
+    const cleanText = t.replace(/[*_`~#>\[\]]/g, '');
+    lines += Math.max(1, Math.ceil(cleanText.length / fmt.charsPerLine));
+  }
+
+  const estLines = Math.round(lines);
+  const pct = Math.round((estLines / fmt.targetLines) * 100);
+  const status = pct > 100 ? 'full' : pct >= 85 ? 'near' : 'ok';
+  return { fmt, words, lines: estLines, mediaCount, pct, status };
+}
+
+function renderPageMeterInnerHtml(content, formatKey) {
+  const m = estimatePageMetrics(content, formatKey);
+  const tone =
+    m.status === 'full'
+      ? {
+          wrap: 'bg-rose-50 border-rose-200 text-rose-800',
+          bar: 'bg-rose-500',
+          tip: 'Página cheia — abra nova página',
+        }
+      : m.status === 'near'
+      ? {
+          wrap: 'bg-amber-50 border-amber-200 text-amber-900',
+          bar: 'bg-amber-500',
+          tip: 'Quase no limite da folha',
+        }
+      : {
+          wrap: 'bg-emerald-50/80 border-emerald-200 text-emerald-900',
+          bar: 'bg-emerald-500',
+          tip: `${m.fmt.size}`,
+        };
+  const barW = Math.min(100, Math.max(0, m.pct));
+  return `
+    <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${tone.wrap}" title="${escapeHtml(m.fmt.label)} (${escapeHtml(m.fmt.size)}) — ${escapeHtml(tone.tip)}">
+      <span class="font-bold whitespace-nowrap">${m.lines}/${m.fmt.targetLines} linhas</span>
+      <span class="opacity-60">•</span>
+      <span class="whitespace-nowrap">${formatPtNumber(m.words)}/${m.fmt.targetWords} pal.</span>
+      ${m.mediaCount ? `<span class="opacity-60">•</span><span class="whitespace-nowrap">${m.mediaCount} mídia</span>` : ''}
+      <span class="hidden md:inline-block w-14 h-1.5 rounded-full bg-black/10 overflow-hidden">
+        <span class="block h-full ${tone.bar} transition-all" style="width:${barW}%"></span>
+      </span>
+      <span class="hidden lg:inline text-[10px] font-semibold opacity-85 whitespace-nowrap">${escapeHtml(tone.tip)}</span>
+    </div>
+  `;
+}
+
 function sectionBadge(ch) {
   if (ch.section_type === 'preface' || ch.chapter_number === -1) return 'Prefácio';
   if (ch.section_type === 'introduction' || ch.chapter_number === 0) return 'Introdução';
@@ -269,6 +412,7 @@ export async function mount(stageElement, { store, services } = {}) {
       title: '',
       subtitle: '',
       synopsis: '',
+      bookFormat: 'leitura_14x21',
       copyrightDeclaration: 'original_author',
       allowDownload: false,
     },
@@ -1146,6 +1290,14 @@ export async function mount(stageElement, { store, services } = {}) {
 
     if (wordCounter) {
       wordCounter.textContent = `${countWords(state.editorContent)} palavras`;
+    }
+
+    const pageMeter = stageElement.querySelector('#editor-page-meter');
+    if (pageMeter) {
+      pageMeter.innerHTML = renderPageMeterInnerHtml(
+        state.editorContent,
+        state.activeBook?.book_format
+      );
     }
 
     if (nextBtn && nextBtn.dataset.mode === 'create') {
@@ -2095,6 +2247,38 @@ export async function mount(stageElement, { store, services } = {}) {
                 selectedCats.length > 1 ? ` • Complementares: ${escapeHtml(selectedCats.slice(1).join(', '))}` : ''
               }</p>
             </div>
+
+            ${
+              !isPdf
+                ? `<div>
+                     <label class="block text-xs font-medium text-slate-700 mb-1.5">Formato (Tamanho) do Livro *</label>
+                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                       ${BOOK_FORMATS.map((fmt) => {
+                         const activeFmt = (draft.bookFormat || 'leitura_14x21') === fmt.key;
+                         return `
+                           <button
+                             type="button"
+                             data-action="select-create-format"
+                             data-format="${escapeHtml(fmt.key)}"
+                             class="text-left p-2.5 rounded-xl border transition ${
+                               activeFmt
+                                 ? 'bg-amber-50 border-amber-500 ring-1 ring-amber-400'
+                                 : 'bg-white border-slate-200 hover:border-amber-300'
+                             }"
+                           >
+                             <div class="flex items-center justify-between gap-1">
+                               <strong class="text-xs font-bold text-slate-900">${escapeHtml(fmt.label)}</strong>
+                               <span class="text-[10px] font-mono font-semibold text-amber-800 bg-amber-100/80 px-1.5 py-0.5 rounded">${escapeHtml(fmt.size)}</span>
+                             </div>
+                             <div class="text-[11px] text-slate-600 mt-0.5">${escapeHtml(fmt.linesRange)} · ~${fmt.targetWords} pal./pág</div>
+                             <div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(fmt.hint)}</div>
+                           </button>
+                         `;
+                       }).join('')}
+                     </div>
+                   </div>`
+                : ''
+            }
 
             ${
               isPdf
@@ -3157,6 +3341,15 @@ export async function mount(stageElement, { store, services } = {}) {
           <input name="subtitle" value="${escapeHtml(book.subtitle || '')}" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900" />
         </div>
         <div>
+          <label class="block text-xs text-slate-600 mb-1">Formato (Tamanho) do Livro</label>
+          <select name="book_format" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900">
+            ${BOOK_FORMATS.map(
+              (fmt) =>
+                `<option value="${escapeHtml(fmt.key)}" ${(book.book_format || 'leitura_14x21') === fmt.key ? 'selected' : ''}>${escapeHtml(fmt.label)} — ${escapeHtml(fmt.size)} (${escapeHtml(fmt.linesRange)} · ~${fmt.targetWords} pal./pág)</option>`
+            ).join('')}
+          </select>
+        </div>
+        <div>
           <label class="block text-xs text-slate-600 mb-1">Sinopse</label>
           <textarea name="synopsis" rows="4" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900">${escapeHtml(book.synopsis || '')}</textarea>
         </div>
@@ -3288,7 +3481,7 @@ export async function mount(stageElement, { store, services } = {}) {
                    </button>`
                 : ''
             }
-            <span id="editor-word-count" class="text-xs text-slate-400">${countWords(state.editorContent)} palavras</span>
+            <span id="editor-page-meter" class="inline-flex items-center">${renderPageMeterInnerHtml(state.editorContent, state.activeBook?.book_format)}</span>
             ${
               ch.pages.length > 1
                 ? `<button data-action="delete-page" data-page-id="${pg.id}" class="text-xs text-rose-400 hover:text-rose-600 ml-2">Excluir página</button>`
@@ -3862,7 +4055,7 @@ export async function mount(stageElement, { store, services } = {}) {
               }
             </div>
             <span class="text-slate-300 select-none hidden sm:inline">•</span>
-            <span id="editor-word-count" class="text-xs text-slate-500 hidden sm:inline whitespace-nowrap">${formatPtNumber(countWords(state.editorContent))} palavras</span>
+            <span id="editor-page-meter" class="inline-flex items-center">${renderPageMeterInnerHtml(state.editorContent, state.activeBook?.book_format)}</span>
             <span class="text-slate-300 select-none hidden sm:inline">•</span>
             <span id="editor-save-status" class="text-xs font-medium ${saveCls} whitespace-nowrap">${saveText}</span>
           </div>
@@ -4931,6 +5124,12 @@ export async function mount(stageElement, { store, services } = {}) {
         return;
       }
 
+      if (action === 'select-create-format') {
+        state.createDraft.bookFormat = btn.dataset.format || 'leitura_14x21';
+        render();
+        return;
+      }
+
       if (action === 'read-published') {
         const book =
           state.publishedBooks.find((b) => b.id === btn.dataset.bookId) ||
@@ -5802,6 +6001,17 @@ export async function mount(stageElement, { store, services } = {}) {
             requiredEndorsements: isTech ? 5 : 0,
           });
 
+          const chosenFormat = state.createDraft?.bookFormat || 'leitura_14x21';
+          if (!isPdf && created?.id) {
+            const { error: fmtErr } = await supabase
+              .from('books')
+              .update({ book_format: chosenFormat })
+              .eq('id', created.id);
+            if (!fmtErr) {
+              created = { ...created, book_format: chosenFormat };
+            }
+          }
+
           if (isPdf && pdfFile) {
             showToast('Enviando PDF para a nuvem...', 'info');
             created = await db.uploadBookPdf(state.user.id, created.id, pdfFile);
@@ -5812,6 +6022,7 @@ export async function mount(stageElement, { store, services } = {}) {
             title: '',
             subtitle: '',
             synopsis: '',
+            bookFormat: 'leitura_14x21',
             copyrightDeclaration: 'original_author',
             allowDownload: false,
           };
@@ -5871,6 +6082,7 @@ export async function mount(stageElement, { store, services } = {}) {
             title: String(fd.get('title') || '').trim(),
             subtitle: String(fd.get('subtitle') || '').trim() || null,
             synopsis: String(fd.get('synopsis') || '').trim() || null,
+            book_format: String(fd.get('book_format') || state.activeBook.book_format || 'leitura_14x21'),
           });
           state.studioView = 'overview';
           showToast('Dados do livro atualizados!', 'success');
