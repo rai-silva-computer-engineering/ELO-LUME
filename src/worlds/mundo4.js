@@ -1,4 +1,5 @@
 import { marked } from 'marked';
+import { elolumeConfirm } from '../components/dialogModal.js';
 import DOMPurify from 'dompurify';
 import { escapeText } from '../core/sanitize.js';
 import { navigate } from '../core/router.js';
@@ -2300,7 +2301,7 @@ export async function mount(container, { store, services }) {
       const dmDelBtn = event.target.closest('[data-dm-delete]');
       if (dmDelBtn) {
         const msgId = dmDelBtn.getAttribute('data-dm-delete');
-        if (!window.confirm('Apagar esta mensagem privada?')) return;
+        if (!(await elolumeConfirm('Apagar esta mensagem privada?', { title: 'Apagar mensagem', confirmLabel: 'Apagar', danger: true }))) return;
         try {
           await db.deleteDirectMessage(msgId);
           state.dmMessages = state.dmMessages.filter((m) => m.id !== msgId);
@@ -2389,7 +2390,7 @@ export async function mount(container, { store, services }) {
       const reportBtn = event.target.closest('[data-report-post]');
       if (reportBtn && user) {
         const postId = reportBtn.getAttribute('data-report-post');
-        if (!window.confirm('Deseja denunciar e ocultar esta publicação do seu feed?')) return;
+        if (!(await elolumeConfirm('Deseja denunciar e ocultar esta publicação do seu feed?', { title: 'Denunciar publicação', confirmLabel: 'Denunciar e ocultar', danger: true }))) return;
         state.hiddenPostIds.add(postId);
         writeLocalSet(hiddenKey(user.id), state.hiddenPostIds);
         showToast('Publicação ocultada e registrada para moderação.', 'info');
@@ -2495,7 +2496,7 @@ export async function mount(container, { store, services }) {
       if (delCommentBtn) {
         const commentId = delCommentBtn.getAttribute('data-delete-comment');
         const postId = delCommentBtn.getAttribute('data-post-id');
-        if (!window.confirm('Excluir esta resposta?')) return;
+        if (!(await elolumeConfirm('Excluir esta resposta?', { title: 'Excluir resposta', confirmLabel: 'Excluir', danger: true }))) return;
         try {
           await db.deletePostComment(commentId);
           state.commentsByPost[postId] = (state.commentsByPost[postId] || []).filter((c) => c.id !== commentId);
@@ -2512,7 +2513,7 @@ export async function mount(container, { store, services }) {
       const delPostBtn = event.target.closest('[data-delete-post]');
       if (delPostBtn) {
         const id = delPostBtn.getAttribute('data-delete-post');
-        if (!window.confirm('Excluir esta publicação do Mundo Social?')) return;
+        if (!(await elolumeConfirm('Excluir esta publicação do Mundo Social?', { title: 'Excluir publicação', confirmLabel: 'Excluir', danger: true }))) return;
         try {
           await db.deletePost(id);
           state.posts = state.posts.filter((p) => p.id !== id);
