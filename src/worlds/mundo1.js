@@ -1,4 +1,5 @@
 import * as dbModule from '../services/db.js';
+import { elolumeConfirm, elolumePrompt } from '../components/dialogModal.js';
 import { supabase } from '../services/supabase.js';
 import { VISUAL_ASSETS } from '../assets/visualAssets.js';
 import { navigate } from '../core/router.js';
@@ -4685,7 +4686,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
       if (action === 'edit-book-title-inline' && state.activeBook) {
         const currentTitle = state.activeBook.title || '';
-        const newTitle = window.prompt('Novo título do livro:', currentTitle);
+        const newTitle = await elolumePrompt('Novo título do livro:', currentTitle, { title: 'Renomear livro', confirmLabel: 'Salvar título' });
         if (!newTitle || !newTitle.trim() || newTitle.trim() === currentTitle) return;
         try {
           const trimmed = newTitle.trim();
@@ -5051,7 +5052,7 @@ export async function mount(stageElement, { store, services } = {}) {
           (state.activeBook?.id === btn.dataset.bookId ? state.activeBook : null);
         if (!book) return;
         state.studioActionsMenuOpen = false;
-        if (!window.confirm(`Excluir permanentemente a obra "${book.title}"?`)) return;
+        if (!(await elolumeConfirm(`Excluir permanentemente a obra "${book.title}"?`, { title: 'Excluir obra', confirmLabel: 'Excluir obra', danger: true }))) return;
         try {
           await db.deleteBook(book.id);
           if (state.activeBook?.id === book.id) {
@@ -5287,7 +5288,7 @@ export async function mount(stageElement, { store, services } = {}) {
       if (action === 'rename-chapter') {
         const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
         if (!ch) return;
-        const newTitle = window.prompt('Novo título da seção:', ch.title);
+        const newTitle = await elolumePrompt('Novo título da seção:', ch.title, { title: 'Renomear seção', confirmLabel: 'Salvar' });
         if (!newTitle || !newTitle.trim()) return;
         try {
           await db.updateChapter(ch.id, { title: newTitle.trim() });
@@ -5303,7 +5304,7 @@ export async function mount(stageElement, { store, services } = {}) {
       if (action === 'delete-chapter') {
         const ch = state.structure.chapters.find((c) => c.id === btn.dataset.chapterId);
         if (!ch) return;
-        if (!window.confirm(`Excluir "${ch.title}" e todas as páginas dela?`)) return;
+        if (!(await elolumeConfirm(`Excluir "${ch.title}" e todas as páginas dela?`, { title: 'Excluir seção', confirmLabel: 'Excluir seção', danger: true }))) return;
         try {
           await db.deleteChapter(ch.id);
           if (state.activeChapterId === ch.id) {
@@ -5408,7 +5409,7 @@ export async function mount(stageElement, { store, services } = {}) {
       if (action === 'delete-page') {
         const ch = getActiveChapter();
         if (!ch) return;
-        if (!window.confirm('Excluir esta página?')) return;
+        if (!(await elolumeConfirm('Excluir esta página?', { title: 'Excluir página', confirmLabel: 'Excluir', danger: true }))) return;
         try {
           await db.deletePage(btn.dataset.pageId);
           state.isDirty = false;
@@ -5429,7 +5430,7 @@ export async function mount(stageElement, { store, services } = {}) {
       }
 
       if (action === 'delete-reference') {
-        if (!window.confirm('Remover esta referência?')) return;
+        if (!(await elolumeConfirm('Remover esta referência?', { title: 'Remover referência', confirmLabel: 'Remover', danger: true }))) return;
         try {
           await db.deleteBookReference(btn.dataset.refId);
           await refreshActiveStructure();
@@ -5600,9 +5601,10 @@ export async function mount(stageElement, { store, services } = {}) {
       if (e.target.id === 'input-editor-image-upload' && state.activeBook && state.user) {
         const file = e.target.files?.[0];
         if (!file) return;
-        const captionRaw = window.prompt(
+        const captionRaw = await elolumePrompt(
           'Legenda da imagem (opcional — ex.: Figura 1.1: Detalhe do circuito):',
-          ''
+          '',
+          { title: 'Legenda da imagem', placeholder: 'Figura 1.1: ...', confirmLabel: 'Inserir imagem' }
         );
         if (captionRaw === null) {
           e.target.value = '';
