@@ -1,4 +1,5 @@
 import { navigate } from '../core/router.js';
+import { elolumeConfirm } from '../components/dialogModal.js';
 import { escapeText } from '../core/sanitize.js';
 import { showToast } from '../components/toast.js';
 
@@ -512,8 +513,9 @@ export async function mount(stage, context = {}) {
       const revokeBtn = e.target.closest('[data-admin-revoke]');
       if (revokeBtn) {
         const id = revokeBtn.getAttribute('data-admin-revoke');
-        const ok = window.confirm(
-          'Revogar o selo Verificado deste autor? Ele voltará para a fila "Em análise" imediatamente.'
+        const ok = await elolumeConfirm(
+          'Revogar o selo Verificado deste autor? Ele voltará para a fila "Em análise" imediatamente.',
+          { title: 'Revogar selo Verificado', confirmLabel: 'Revogar selo', danger: true }
         );
         if (!ok) return;
         await handleStatusChange(id, 'pending_review', null, 'Selo revogado! Autor movido para Em análise.');
