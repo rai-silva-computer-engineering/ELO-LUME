@@ -162,6 +162,15 @@ function slugify(str) {
   );
 }
 
+function generateInviteCode(slug) {
+  const prefix = String(slug || 'INST')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 4);
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${prefix || 'ELOL'}-${rand}`;
+}
+
 function getYoutubeEmbedUrl(url) {
   if (!url) return '';
   try {
@@ -186,12 +195,22 @@ function getYoutubeEmbedUrl(url) {
 
 function roleLabel(role) {
   const map = {
-    institution_admin: 'Admin da Instituição',
-    institution_curator: 'Curador Institucional',
+    institution_admin: 'Coordenação / Admin',
+    institution_curator: 'Curadoria Institucional',
     professor: 'Professor',
     student: 'Aluno',
   };
   return map[role] || role;
+}
+
+function statusLabel(status) {
+  const map = {
+    draft: 'Rascunho (Ajuste)',
+    pending_institution_review: 'Em Curadoria',
+    published: 'Publicada',
+    archived: 'Arquivada',
+  };
+  return map[status] || status;
 }
 
 function formatClock(sec) {
@@ -212,100 +231,111 @@ function formatNextReviewLabel(isoDate) {
 }
 
 function ensureEduStyles() {
-  if (document.getElementById('elolume-edu-v2-styles')) return;
+  if (document.getElementById('elolume-edu-v3-styles')) return;
   const style = document.createElement('style');
-  style.id = 'elolume-edu-v2-styles';
+  style.id = 'elolume-edu-v3-styles';
   style.textContent = `
-    .edu2-wrap { max-width: 1120px; margin: 0 auto; padding: 12px 0 48px; color: #0f172a; }
-    .edu2-hero {
-      background: linear-gradient(135deg, #102422 0%, #163331 52%, #182a3d 100%);
-      color: #f8fafc; border-radius: 20px; padding: 24px 26px; margin-bottom: 16px;
-      border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 12px 28px rgba(15,23,42,0.14);
+    .edu3-wrap { max-width: 1120px; margin: 0 auto; padding: 12px 0 48px; color: #0f172a; }
+    .edu3-ctx-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      background: #fff; border: 1px solid #dce3ee; border-radius: 14px; padding: 10px 14px; margin-bottom: 14px;
     }
-    .edu2-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .edu2-badge {
-      display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px;
-      font-size: 12px; font-weight: 700; background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.16); color: #e2f2ee;
+    .edu3-ctx-switch { display: inline-flex; background: #edf1f7; padding: 4px; border-radius: 11px; gap: 4px; }
+    .edu3-ctx-btn {
+      border: none; background: transparent; color: #475569; font-weight: 700; font-size: 13px;
+      padding: 7px 14px; border-radius: 8px; cursor: pointer;
     }
-    .edu2-dot { width: 8px; height: 8px; border-radius: 50%; background: #6ee7c8; box-shadow: 0 0 8px rgba(110,231,200,0.8); display: inline-block; }
-    .edu2-hero h1 { font-size: clamp(21px, 2.8vw, 28px); margin: 0 0 6px; font-weight: 800; letter-spacing: -0.02em; }
-    .edu2-hero p { margin: 0; color: rgba(226,236,240,0.85); max-width: 720px; font-size: 14.5px; line-height: 1.5; }
-    .edu2-tabs {
-      display: flex; gap: 8px; flex-wrap: wrap; background: #fff; border: 1px solid #dce3ee;
-      border-radius: 14px; padding: 7px; margin-bottom: 16px;
+    .edu3-ctx-btn.active { background: #fff; color: #0f172a; box-shadow: 0 1px 4px rgba(15,23,42,0.1); }
+    .edu3-banner {
+      background: #fff; border: 1px solid #dce3ee; border-radius: 18px; padding: 22px 24px; margin-bottom: 16px;
     }
-    .edu2-tab {
-      border: none; background: transparent; color: #475569; font-weight: 700; font-size: 13.5px;
-      padding: 8px 14px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+    .edu3-banner-campus {
+      background: linear-gradient(135deg, #f8fafc 0%, #eef3fb 100%); border: 1px solid #cddae9;
     }
-    .edu2-tab.active { background: #eef6f4; color: #1a544b; box-shadow: inset 0 0 0 1px #c2dfd8; }
-    .edu2-pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #e8edf4; color: #475569; }
-    .edu2-tab.active .edu2-pill { background: #1e5c55; color: #fff; }
-    .edu2-bridge {
-      background: linear-gradient(125deg, #f5f7fc 0%, #ebf1f9 100%); border: 1px solid #d2deee;
-      border-radius: 14px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center;
-      gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+    .edu3-badge {
+      display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 700; background: #eef6f4; color: #1a544b; border: 1px solid #c2dfd8;
     }
-    .edu2-bridge h3 { margin: 0; font-size: 14.5px; color: #1f3659; }
-    .edu2-bridge p { margin: 2px 0 0; font-size: 13px; color: #475569; }
-    .edu2-btn {
-      border: none; border-radius: 10px; padding: 9px 14px; font-weight: 700; font-size: 13px;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+    .edu3-badge-inst { background: #eaf0f9; color: #1f3659; border-color: #c5d5ec; }
+    .edu3-dot { width: 7px; height: 7px; border-radius: 50%; background: #236c5e; display: inline-block; }
+    .edu3-dot-inst { background: #2d4d7c; }
+    .edu3-banner h1 { font-size: clamp(20px, 2.6vw, 26px); margin: 10px 0 6px; font-weight: 800; letter-spacing: -0.02em; }
+    .edu3-banner p { margin: 0; color: #475569; max-width: 720px; font-size: 14px; line-height: 1.5; }
+    .edu3-tabs {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      background: #fff; border: 1px solid #dce3ee; border-radius: 14px; padding: 7px 10px; margin-bottom: 16px;
     }
-    .edu2-btn-primary { background: linear-gradient(135deg, #236c5e 0%, #184e49 100%); color: #fff; }
-    .edu2-btn-tech { background: linear-gradient(135deg, #335584 0%, #1f3659 100%); color: #fff; }
-    .edu2-btn-outline { background: #fff; color: #0f172a; border: 1px solid #d4dce8; }
-    .edu2-btn-ghost { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.2); }
-    .edu2-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-    .edu2-chip {
-      border: 1px solid #dce3ee; background: #fff; color: #475569; padding: 6px 13px;
+    .edu3-tabs-left { display: flex; gap: 6px; flex-wrap: wrap; }
+    .edu3-tab {
+      border: none; background: transparent; color: #475569; font-weight: 700; font-size: 13px;
+      padding: 8px 13px; border-radius: 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .edu3-tab.active { background: #eef6f4; color: #1a544b; box-shadow: inset 0 0 0 1px #c2dfd8; }
+    .edu3-pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #e8edf4; color: #475569; }
+    .edu3-tab.active .edu3-pill { background: #1e5c55; color: #fff; }
+    .edu3-bridge {
+      background: #f5f7fc; border: 1px solid #d5e0ef; border-radius: 14px; padding: 13px 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+    }
+    .edu3-bridge h3 { margin: 0; font-size: 14px; color: #1f3659; }
+    .edu3-bridge p { margin: 2px 0 0; font-size: 12.5px; color: #475569; }
+    .edu3-btn {
+      border: none; border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 13px;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .edu3-btn-primary { background: linear-gradient(135deg, #236c5e 0%, #184e49 100%); color: #fff; }
+    .edu3-btn-inst { background: linear-gradient(135deg, #335584 0%, #1f3659 100%); color: #fff; }
+    .edu3-btn-outline { background: #fff; color: #0f172a; border: 1px solid #cfd8e5; }
+    .edu3-filters { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 16px; }
+    .edu3-chip {
+      border: 1px solid #dce3ee; background: #fff; color: #475569; padding: 6px 12px;
       border-radius: 999px; font-size: 12.5px; font-weight: 600; cursor: pointer;
     }
-    .edu2-chip.active { background: #1e293b; color: #fff; border-color: #1e293b; }
-    .edu2-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
-    .edu2-card {
-      background: #fff; border: 1px solid #dce3ee; border-radius: 16px; padding: 18px;
-      display: flex; flex-direction: column; gap: 10px; box-shadow: 0 2px 10px rgba(15,23,42,0.04);
+    .edu3-chip.active { background: #1e293b; color: #fff; border-color: #1e293b; }
+    .edu3-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
+    .edu3-card {
+      background: #fff; border: 1px solid #dce3ee; border-radius: 15px; padding: 18px;
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .edu2-card h2 { margin: 0; font-size: 17px; line-height: 1.3; }
-    .edu2-card p { margin: 0; font-size: 13.5px; color: #475569; flex: 1; }
-    .edu2-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .edu2-tag {
-      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
-      padding: 3px 9px; border-radius: 999px; background: #eef6f4; color: #1a544b; border: 1px solid #c2dfd8;
+    .edu3-card h2 { margin: 0; font-size: 16.5px; line-height: 1.3; }
+    .edu3-card p { margin: 0; font-size: 13.5px; color: #475569; flex: 1; }
+    .edu3-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .edu3-tag {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+      padding: 3px 9px; border-radius: 999px; background: #f1f5f9; color: #334155; border: 1px solid #dce3ee;
     }
-    .edu2-origin { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
-    .edu2-origin-official { background: #fdf8eb; color: #7c5617; border: 1px solid #e9d5a1; }
-    .edu2-origin-inst { background: #eef3fb; color: #1f3659; border: 1px solid #c7d6ec; }
-    .edu2-origin-indep { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
-    .edu2-detail { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
-    @media (max-width: 860px) { .edu2-detail { grid-template-columns: 1fr; } }
-    .edu2-panel { background: #fff; border: 1px solid #dce3ee; border-radius: 16px; padding: 18px; }
-    .edu2-node {
-      border: 1px solid #dce3ee; border-radius: 12px; padding: 11px 13px; cursor: pointer;
+    .edu3-origin { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
+    .edu3-origin-official { background: #fdf8eb; color: #7c5617; border: 1px solid #e9d5a1; }
+    .edu3-origin-inst { background: #eef3fb; color: #1f3659; border: 1px solid #c7d6ec; }
+    .edu3-origin-indep { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    .edu3-detail { display: grid; grid-template-columns: 315px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 860px) { .edu3-detail { grid-template-columns: 1fr; } }
+    .edu3-panel { background: #fff; border: 1px solid #dce3ee; border-radius: 15px; padding: 18px; }
+    .edu3-node {
+      border: 1px solid #dce3ee; border-radius: 11px; padding: 11px 13px; cursor: pointer;
       background: #f8fafc; margin-bottom: 8px;
     }
-    .edu2-node.active { background: #eef6f4; border-color: #236c5e; }
-    .edu2-node.done { border-color: #6ab5a4; }
-    .edu2-video { margin: 14px 0; border-radius: 12px; overflow: hidden; border: 1px solid #dce3ee; background: #0f172a; }
-    .edu2-video iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; }
-    .edu2-book-card {
-      margin: 14px 0; padding: 14px 16px; border-radius: 12px;
-      background: linear-gradient(135deg, #fdfaf2 0%, #f7f0df 100%); border: 1px solid #e5d5ad;
+    .edu3-node.active { background: #eef6f4; border-color: #236c5e; }
+    .edu3-node.done { border-color: #6ab5a4; }
+    .edu3-video { margin: 14px 0; border-radius: 12px; overflow: hidden; border: 1px solid #dce3ee; background: #0f172a; }
+    .edu3-video iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; }
+    .edu3-book-card {
+      margin: 14px 0; padding: 13px 15px; border-radius: 12px;
+      background: #fdfaf2; border: 1px solid #e5d5ad;
       display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
     }
-    .edu2-feynman { background: #f2f8f6; border: 1px solid #c9e2dc; border-radius: 14px; padding: 16px; margin-top: 16px; }
-    .edu2-field { margin-bottom: 11px; }
-    .edu2-field label { display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 4px; }
-    .edu2-field input, .edu2-field textarea, .edu2-field select {
+    .edu3-feynman { background: #f3f8f6; border: 1px solid #cfe3dd; border-radius: 13px; padding: 15px; margin-top: 16px; }
+    .edu3-field { margin-bottom: 11px; }
+    .edu3-field label { display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+    .edu3-field input, .edu3-field textarea, .edu3-field select {
       width: 100%; border: 1px solid #cfd8e5; border-radius: 10px; padding: 9px 11px;
       font-family: inherit; font-size: 13.5px; background: #fff; color: #0f172a;
     }
-    .edu2-two-col { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 16px; align-items: start; }
-    @media (max-width: 860px) { .edu2-two-col { grid-template-columns: 1fr; } }
-    .edu2-fb { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; }
-    .edu2-fb-ok { background: #e6f4ef; color: #164e44; border: 1px solid #a8d5c8; }
-    .edu2-fb-warn { background: #fdf6e7; color: #7c5617; border: 1px solid #e9d5a1; }
+    .edu3-two-col { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 16px; align-items: start; }
+    @media (max-width: 860px) { .edu3-two-col { grid-template-columns: 1fr; } }
+    .edu3-fb { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; }
+    .edu3-fb-ok { background: #e6f4ef; color: #164e44; border: 1px solid #a8d5c8; }
+    .edu3-fb-warn { background: #fdf6e7; color: #7c5617; border: 1px solid #e9d5a1; }
   `;
   document.head.appendChild(style);
 }
@@ -320,18 +350,25 @@ export function mount(stageElement, context = {}) {
   const urlParams = new URLSearchParams(window.location.search);
   const initialTrackParam = urlParams.get('track');
   const initialLessonParam = urlParams.get('lesson');
+  const initialModeParam = urlParams.get('mode') === 'campus' ? 'campus' : 'open';
 
   const state = {
-    activeTab: 'vitrine', // 'vitrine' | 'studio' | 'instituicao' | 'caderno' | 'salas'
+    // Duas Portas Claras: 'open' (Universo Aberto) | 'campus' (Minha Instituição)
+    portalMode: initialModeParam,
+    openTab: 'vitrine', // 'vitrine' | 'caderno' | 'salas' | 'indep_studio'
     selectedArea: 'Todas',
     openedTrackId: initialTrackParam || null,
     selectedNodeId: initialLessonParam || null,
 
+    // Campus Institucional (seleção de instituição ativa)
+    activeInstitutionId: null,
+    showJoinMoreForm: false,
+
     // Dados reais do Supabase
     dbTracks: [],
-    myMemberships: [], // [{ institution_id, role, status, institution: { id, name, slug, institution_type } }]
-    pendingInstTracks: [],
-    availableBooks: [], // livros publicados da Biblioteca Viva para vincular na aula
+    myMemberships: [],
+    availableBooks: [],
+    instInvites: [],
     loadingCloud: false,
 
     // Progresso & Feynman
@@ -340,13 +377,11 @@ export function mount(stageElement, context = {}) {
     feynmanLoading: false,
     feynmanFeedback: null,
 
-    // Estúdio do Educador
+    // Formulário de Estúdio (reutilizado em 2 contextos isolados: Independente OU Mesa do Professor)
     stTitle: '',
     stArea: 'Matemática',
     stLevel: 'Iniciante',
     stSummary: '',
-    stInstitutionId: '', // '' = Educador Independente
-    stVisibility: 'public',
     stDraftLessons: [],
     stLTitle: '',
     stLVideo: '',
@@ -357,18 +392,21 @@ export function mount(stageElement, context = {}) {
     stLBookNote: '',
     stSaving: false,
 
-    // Convite Institucional
+    // Convite Institucional (entrar / gerar)
     inviteCode: '',
     redeemingInvite: false,
+    newInviteRole: 'student',
+    newInviteMaxUses: '50',
+    creatingInvite: false,
 
-    // Caderno Vivo (Supabase)
+    // Caderno Vivo
     flashcards: [],
     savingCard: false,
     newFront: '',
     newBack: '',
     flippedIds: new Set(),
 
-    // Salas de Foco (Supabase)
+    // Salas de Foco
     rooms: [],
     creatingRoom: false,
     newRoomTitle: '',
@@ -386,16 +424,28 @@ export function mount(stageElement, context = {}) {
     return store?.getState ? store.getState().profile : null;
   }
 
-  function getAllTracks() {
-    const publishedDb = state.dbTracks.filter((t) => t.status === 'published');
-    return [...publishedDb, ...OFFICIAL_TRACKS];
+  function getActiveMembership() {
+    if (!state.myMemberships.length) return null;
+    return (
+      state.myMemberships.find((m) => m.institution_id === state.activeInstitutionId) ||
+      state.myMemberships[0]
+    );
+  }
+
+  function getPublicTracks() {
+    const publishedPublic = state.dbTracks.filter((t) => t.status === 'published' && t.visibility === 'public');
+    return [...publishedPublic, ...OFFICIAL_TRACKS];
+  }
+
+  function getInstitutionPublishedTracks(instId) {
+    return state.dbTracks.filter((t) => t.institutionId === instId && t.status === 'published');
   }
 
   function getOpenedTrack() {
     if (!state.openedTrackId) return null;
     return (
-      getAllTracks().find((t) => t.id === state.openedTrackId || t.slug === state.openedTrackId) ||
-      state.dbTracks.find((t) => t.id === state.openedTrackId) ||
+      state.dbTracks.find((t) => t.id === state.openedTrackId || t.slug === state.openedTrackId) ||
+      OFFICIAL_TRACKS.find((t) => t.id === state.openedTrackId || t.slug === state.openedTrackId) ||
       null
     );
   }
@@ -409,20 +459,6 @@ export function mount(stageElement, context = {}) {
     return Boolean(state.masteredMap[`${trackId}:${nodeId}`]);
   }
 
-  function getCuratorInstitutionIds() {
-    return state.myMemberships
-      .filter((m) => m.status === 'active' && (m.role === 'institution_admin' || m.role === 'institution_curator'))
-      .map((m) => m.institution_id);
-  }
-
-  function getEducatorMemberships() {
-    return state.myMemberships.filter(
-      (m) =>
-        m.status === 'active' &&
-        (m.role === 'professor' || m.role === 'institution_admin' || m.role === 'institution_curator')
-    );
-  }
-
   async function loadCloudData() {
     if (!supabase) return;
     const user = getUser();
@@ -433,16 +469,11 @@ export function mount(stageElement, context = {}) {
         supabase
           .from('edu_tracks')
           .select(
-            'id, slug, title, area, level, summary, author_id, author_display_name, is_official_elolume, is_verified_educator, institution_id, visibility, status, institutions(id, name, slug, institution_type), edu_lessons(id, position, prerequisite_lesson_id, title, summary, body_markdown, video_url, feynman_prompt, linked_book_id, linked_book_title, linked_chapter_id, linked_page_number, linked_book_note)'
+            'id, slug, title, area, level, summary, author_id, author_display_name, is_official_elolume, is_verified_educator, institution_id, visibility, status, published_at, institutions(id, name, slug, institution_type), edu_lessons(id, position, prerequisite_lesson_id, title, summary, body_markdown, video_url, feynman_prompt, linked_book_id, linked_book_title, linked_chapter_id, linked_page_number, linked_book_note)'
           )
           .order('created_at', { ascending: false })
-          .limit(60),
-        supabase
-          .from('books')
-          .select('id, title')
-          .eq('status', 'published')
-          .order('title', { ascending: true })
           .limit(80),
+        supabase.from('books').select('id, title').eq('status', 'published').order('title', { ascending: true }).limit(80),
         supabase
           .from('edu_study_rooms')
           .select('id, creator_id, creator_name, title, topic, focus_minutes, created_at')
@@ -470,6 +501,7 @@ export function mount(stageElement, context = {}) {
             institutionName: row.institutions?.name || null,
             visibility: row.visibility || 'public',
             status: row.status || 'published',
+            publishedAt: row.published_at || null,
             source: 'db',
             nodes: sortedLessons.map((l, idx) => ({
               id: l.id,
@@ -493,7 +525,6 @@ export function mount(stageElement, context = {}) {
       if (!booksRes.error && Array.isArray(booksRes.data)) {
         state.availableBooks = booksRes.data;
       }
-
       if (!roomsRes.error && Array.isArray(roomsRes.data)) {
         state.rooms = roomsRes.data;
       }
@@ -525,18 +556,29 @@ export function mount(stageElement, context = {}) {
         }
         if (!memRes.error && Array.isArray(memRes.data)) {
           state.myMemberships = memRes.data;
+          if (!state.activeInstitutionId && state.myMemberships.length) {
+            state.activeInstitutionId = state.myMemberships[0].institution_id;
+          }
         }
 
-        const curatorIds = getCuratorInstitutionIds();
-        state.pendingInstTracks = state.dbTracks.filter(
-          (t) => t.status === 'pending_institution_review' && t.institutionId && curatorIds.includes(t.institutionId)
-        );
+        const activeMem = getActiveMembership();
+        if (activeMem && (activeMem.role === 'institution_admin' || activeMem.role === 'institution_curator')) {
+          const invRes = await supabase
+            .from('institution_invites')
+            .select('id, code, role, max_uses, uses_count, is_active, created_at')
+            .eq('institution_id', activeMem.institution_id)
+            .order('created_at', { ascending: false })
+            .limit(12);
+          state.instInvites = !invRes.error && Array.isArray(invRes.data) ? invRes.data : [];
+        } else {
+          state.instInvites = [];
+        }
       } else {
         state.myMemberships = [];
-        state.pendingInstTracks = [];
+        state.instInvites = [];
       }
     } catch {
-      // mantém estado local seguro
+      // mantém estado seguro
     } finally {
       state.loadingCloud = false;
       render();
@@ -572,7 +614,7 @@ export function mount(stageElement, context = {}) {
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
-            message: `Avalie esta explicação no Método Feynman sobre a aula "${node.title}" (Trilha: ${track.title}).\nPergunta da aula: ${node.feynmanPrompt}\nResposta do aluno: "${answer}"\nResponda começando com [DOMINADO] se o aluno demonstrou entendimento real com as próprias palavras, ou [REVISAR] se houver lacuna conceitual, seguido de um feedback curto e direto em português (máx. 3 linhas).`,
+            message: `Avalie esta explicação no Método Feynman sobre a aula "${node.title}" (Trilha: ${track.title}).\nPergunta: ${node.feynmanPrompt}\nResposta do aluno: "${answer}"\nResponda começando com [DOMINADO] se o aluno demonstrou entendimento real, ou [REVISAR] se houver lacuna conceitual, seguido de um feedback curto em português (máx. 3 linhas).`,
             history: [],
             context: { world: 'educacao', userName: getProfile()?.full_name || 'Estudante' },
           }),
@@ -587,7 +629,7 @@ export function mount(stageElement, context = {}) {
         }
       }
     } catch {
-      // fallback pedagógico local abaixo
+      // fallback local
     }
 
     if (!feedbackText) {
@@ -596,7 +638,7 @@ export function mount(stageElement, context = {}) {
       passed = answer.length >= 45 && (node.keywords?.length ? hits >= 1 : true);
       feedbackText = passed
         ? 'Boa explicação! Você conectou a ideia com suas próprias palavras. Aula marcada como dominada.'
-        : 'Ainda ficou curto ou vago. Tente explicar o porquê com um exemplo concreto do dia a dia.';
+        : 'Ainda ficou curto ou vago. Tente explicar o porquê com um exemplo concreto.';
     }
 
     state.feynmanLoading = false;
@@ -628,106 +670,53 @@ export function mount(stageElement, context = {}) {
 
   function renderOriginBadge(track) {
     if (track.isOfficial) {
-      return `<span class="edu2-origin edu2-origin-official">● EloLume Oficial</span>`;
+      return `<span class="edu3-origin edu3-origin-official">● EloLume Oficial</span>`;
     }
     if (track.institutionName) {
-      const excl = track.visibility === 'institution_only' ? ' · Exclusivo' : '';
-      return `<span class="edu2-origin edu2-origin-inst">${escapeText(track.institutionName)}${excl}</span>`;
+      const excl = track.visibility === 'institution_only' ? ' · Exclusivo do Campus' : '';
+      return `<span class="edu3-origin edu3-origin-inst">${escapeText(track.institutionName)}${excl}</span>`;
     }
     if (track.isVerified) {
-      return `<span class="edu2-origin edu2-origin-official">✓ Educador Verificado</span>`;
+      return `<span class="edu3-origin edu3-origin-official">✓ Educador Verificado</span>`;
     }
-    return `<span class="edu2-origin edu2-origin-indep">Educador Independente</span>`;
-  }
-
-  function renderVitrine() {
-    const allTracks = getAllTracks();
-    const filtered =
-      state.selectedArea === 'Todas'
-        ? allTracks
-        : allTracks.filter((t) => (t.area || '').toLowerCase() === state.selectedArea.toLowerCase());
-
-    return `
-      <div class="edu2-bridge">
-        <div>
-          <h3>Procurando o Curso Completo de Computação (87 aulas + Laboratórios)?</h3>
-          <p>Ele mora no <strong>Mundo Tecnologia</strong>, junto com o Raio-X Vivo, portas lógicas e simuladores práticos.</p>
-        </div>
-        <button class="edu2-btn edu2-btn-tech" data-edu-nav="/tecnologia">Ir para Mundo Tecnologia →</button>
-      </div>
-
-      <div class="edu2-filters">
-        ${AREAS.map(
-          (area) => `
-          <button class="edu2-chip ${state.selectedArea === area ? 'active' : ''}" data-edu-area="${escapeText(area)}">${escapeText(area)}</button>
-        `
-        ).join('')}
-      </div>
-
-      <div class="edu2-grid">
-        ${
-          filtered.length
-            ? filtered
-                .map(
-                  (t) => `
-          <article class="edu2-card">
-            <div class="edu2-meta">
-              <span class="edu2-tag">${escapeText(t.area)} · ${escapeText(t.level)}</span>
-              ${renderOriginBadge(t)}
-            </div>
-            <h2>${escapeText(t.title)}</h2>
-            <p>${escapeText(t.summary || 'Trilha estruturada pela raiz com validação Feynman.')}</p>
-            <div style="font-size:12.5px; color:#475569; border-top:1px solid #eef2f7; padding-top:8px;">
-              Por <strong>${escapeText(t.authorDisplayName)}</strong> · ${t.nodes.length} aula(s)
-            </div>
-            <div style="display:flex; justify-content:flex-end;">
-              <button class="edu2-btn edu2-btn-primary" data-edu-open-track="${escapeText(t.id)}">Abrir trilha →</button>
-            </div>
-          </article>
-        `
-                )
-                .join('')
-            : `<div class="edu2-panel" style="grid-column:1/-1; text-align:center; color:#64748b;">Nenhuma trilha publicada nesta área ainda. Crie a primeira no Estúdio do Educador!</div>`
-        }
-      </div>
-    `;
+    return `<span class="edu3-origin edu3-origin-indep">Educador Independente</span>`;
   }
 
   function renderTrackDetail(track) {
     const node = getSelectedNode(track);
     if (!node) {
-      return `<div class="edu2-panel"><button class="edu2-btn edu2-btn-outline" data-edu-close-track>← Voltar</button><p style="margin-top:12px;">Esta trilha ainda não possui aulas.</p></div>`;
+      return `<div class="edu3-panel"><button class="edu3-btn edu3-btn-outline" data-edu-close-track>← Voltar</button><p style="margin-top:12px;">Esta trilha ainda não possui aulas.</p></div>`;
     }
 
     const embedUrl = getYoutubeEmbedUrl(node.videoUrl);
     const hasPrereq = Boolean(node.prereqId);
-    const returnUrl = `/educacao?track=${encodeURIComponent(track.id)}&lesson=${encodeURIComponent(node.id)}`;
+    const returnUrl = `/educacao?mode=${encodeURIComponent(state.portalMode)}&track=${encodeURIComponent(track.id)}&lesson=${encodeURIComponent(node.id)}`;
     const bookHref = node.linkedBookId
       ? `/editorial?view=reader&book=${encodeURIComponent(node.linkedBookId)}&returnTo=${encodeURIComponent(returnUrl)}&returnLabel=${encodeURIComponent(node.title)}${node.linkedPageNumber ? `&page=${encodeURIComponent(node.linkedPageNumber)}` : ''}`
       : '';
 
     return `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
-        <button class="edu2-btn edu2-btn-outline" data-edu-close-track>← Voltar para Trilhas</button>
+        <button class="edu3-btn edu3-btn-outline" data-edu-close-track>← Voltar</button>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span style="font-size:13px; color:#475569;">Por <strong>${escapeText(track.authorDisplayName)}</strong></span>
           ${renderOriginBadge(track)}
         </div>
       </div>
 
-      <div class="edu2-detail">
-        <div class="edu2-panel">
+      <div class="edu3-detail">
+        <div class="edu3-panel">
           <div style="font-size:11.5px; font-weight:800; color:#1a544b; text-transform:uppercase;">Mapa pela Raiz</div>
           <h3 style="margin:4px 0 6px; font-size:17px;">${escapeText(track.title)}</h3>
-          <p style="margin:0 0 12px; font-size:12.5px; color:#64748b;">Selecione uma aula. Se travar, volte para a base anterior.</p>
+          <p style="margin:0 0 12px; font-size:12.5px; color:#64748b;">Clique na aula para estudar. Travou? Volte para a base.</p>
           ${track.nodes
             .map((n) => {
               const done = isMastered(track.id, n.id);
               return `
-              <div class="edu2-node ${n.id === node.id ? 'active' : ''} ${done ? 'done' : ''}" data-edu-select-node="${escapeText(n.id)}">
+              <div class="edu3-node ${n.id === node.id ? 'active' : ''} ${done ? 'done' : ''}" data-edu-select-node="${escapeText(n.id)}">
                 <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:800; color:#1a544b;">
                   <span>${escapeText(n.step)}</span>
-                  <span>${done ? '✓ Dominada' : n.prereqId ? 'Com base anterior' : 'Raiz'}</span>
+                  <span>${done ? '✓ Dominada' : n.prereqId ? 'Requer base anterior' : 'Raiz'}</span>
                 </div>
                 <div style="font-size:14px; font-weight:700; margin-top:2px;">${escapeText(n.title)}</div>
               </div>
@@ -736,12 +725,12 @@ export function mount(stageElement, context = {}) {
             .join('')}
         </div>
 
-        <div class="edu2-panel">
+        <div class="edu3-panel">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-            <span class="edu2-tag">${escapeText(node.step)}</span>
+            <span class="edu3-tag">${escapeText(node.step)}</span>
             ${
               hasPrereq
-                ? `<button class="edu2-btn edu2-btn-outline" data-edu-select-node="${escapeText(node.prereqId)}">← Travou? Voltar para a base</button>`
+                ? `<button class="edu3-btn edu3-btn-outline" data-edu-select-node="${escapeText(node.prereqId)}">← Travou? Voltar para a base</button>`
                 : ''
             }
           </div>
@@ -750,9 +739,9 @@ export function mount(stageElement, context = {}) {
 
           ${
             embedUrl
-              ? `<div class="edu2-video"><iframe src="${embedUrl}" title="${escapeText(node.title)}" allowfullscreen loading="lazy"></iframe></div>`
+              ? `<div class="edu3-video"><iframe src="${embedUrl}" title="${escapeText(node.title)}" allowfullscreen loading="lazy"></iframe></div>`
               : node.videoUrl
-                ? `<div style="margin:10px 0;"><a href="${escapeText(node.videoUrl)}" target="_blank" rel="noopener noreferrer" class="edu2-btn edu2-btn-outline">▶ Abrir vídeo da aula</a></div>`
+                ? `<div style="margin:10px 0;"><a href="${escapeText(node.videoUrl)}" target="_blank" rel="noopener noreferrer" class="edu3-btn edu3-btn-outline">▶ Abrir vídeo da aula</a></div>`
                 : ''
           }
 
@@ -766,7 +755,7 @@ export function mount(stageElement, context = {}) {
           ${
             node.linkedBookId
               ? `
-            <div class="edu2-book-card">
+            <div class="edu3-book-card">
               <div>
                 <div style="font-size:11px; font-weight:800; color:#7c5617; text-transform:uppercase;">Leitura indicada na Biblioteca Viva</div>
                 <div style="font-size:14.5px; font-weight:700; color:#0f172a; margin-top:2px;">
@@ -774,27 +763,27 @@ export function mount(stageElement, context = {}) {
                 </div>
                 ${node.linkedBookNote ? `<div style="font-size:12.5px; color:#475569; margin-top:2px;">${escapeText(node.linkedBookNote)}</div>` : ''}
               </div>
-              <button class="edu2-btn edu2-btn-primary" data-edu-nav="${escapeText(bookHref)}">Abrir livro direto na Biblioteca →</button>
+              <button class="edu3-btn edu3-btn-primary" data-edu-nav="${escapeText(bookHref)}">Abrir livro na Biblioteca →</button>
             </div>
           `
               : ''
           }
 
-          <div class="edu2-feynman">
+          <div class="edu3-feynman">
             <h4 style="margin:0 0 6px; font-size:15px; color:#1a544b;">Teste Feynman · LumeAI</h4>
             <p style="margin:0 0 10px; font-size:13.5px; color:#334155;">${escapeText(node.feynmanPrompt)}</p>
-            <textarea id="edu-feynman-input" rows="3" placeholder="Explique com suas próprias palavras, como se estivesse ensinando alguém...">${escapeText(state.feynmanText)}</textarea>
+            <textarea id="edu-feynman-input" rows="3" placeholder="Explique com suas próprias palavras...">${escapeText(state.feynmanText)}</textarea>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px;">
-              <button class="edu2-btn edu2-btn-primary" id="edu-feynman-submit" ${state.feynmanLoading ? 'disabled' : ''}>
+              <button class="edu3-btn edu3-btn-primary" id="edu-feynman-submit" ${state.feynmanLoading ? 'disabled' : ''}>
                 ${state.feynmanLoading ? 'LumeAI avaliando...' : 'Validar entendimento com LumeAI'}
               </button>
-              <button class="edu2-btn edu2-btn-outline" data-edu-nav="/social?type=duvida&world=educacao&draft=${encodeURIComponent(`Dúvida na aula "${node.title}" (${track.title}): `)}">
+              <button class="edu3-btn edu3-btn-outline" data-edu-nav="/social?type=duvida&world=educacao&draft=${encodeURIComponent(`Dúvida na aula "${node.title}" (${track.title}): `)}">
                 Tirar dúvida no Mundo Social
               </button>
             </div>
             ${
               state.feynmanFeedback
-                ? `<div class="edu2-fb ${state.feynmanFeedback.ok ? 'edu2-fb-ok' : 'edu2-fb-warn'}">${escapeText(state.feynmanFeedback.text)}</div>`
+                ? `<div class="edu3-fb ${state.feynmanFeedback.ok ? 'edu3-fb-ok' : 'edu3-fb-warn'}">${escapeText(state.feynmanFeedback.text)}</div>`
                 : ''
             }
           </div>
@@ -803,66 +792,28 @@ export function mount(stageElement, context = {}) {
     `;
   }
 
-  function renderStudio() {
-    const user = getUser();
-    if (!user) {
-      return `
-        <div class="edu2-panel" style="text-align:center; padding:32px;">
-          <h2 style="margin:0 0 8px;">Estúdio do Educador</h2>
-          <p style="color:#475569; margin:0 0 16px;">Entre na sua conta EloLume para criar trilhas independentes ou enviar aulas para sua instituição.</p>
-          <button class="edu2-btn edu2-btn-primary" id="edu-open-auth">Entrar / Criar Conta</button>
-        </div>
-      `;
-    }
-
-    const eduMemberships = getEducatorMemberships();
-    const selectedMem = eduMemberships.find((m) => m.institution_id === state.stInstitutionId) || null;
-    const isInstCurator =
-      selectedMem && (selectedMem.role === 'institution_admin' || selectedMem.role === 'institution_curator');
-
+  function renderStudioBuilder({ mode, institutionName }) {
+    const isInstitutional = mode === 'institution';
     return `
-      <div class="edu2-two-col">
-        <div class="edu2-panel">
-          <span class="edu2-tag">Estúdio do Educador</span>
-          <h2 style="margin:6px 0 12px; font-size:19px;">Criar nova Trilha de Aulas</h2>
-
-          <div class="edu2-field">
-            <label>Origem da publicação</label>
-            <select id="st-institution">
-              <option value="" ${!state.stInstitutionId ? 'selected' : ''}>Educador Independente (publicação direta na vitrine pública)</option>
-              ${eduMemberships
-                .map(
-                  (m) => `
-                <option value="${escapeText(m.institution_id)}" ${state.stInstitutionId === m.institution_id ? 'selected' : ''}>
-                  ${escapeText(m.institutions?.name || 'Instituição')} · ${escapeText(roleLabel(m.role))}
-                </option>
-              `
-                )
-                .join('')}
-            </select>
-          </div>
-
+      <div class="edu3-two-col">
+        <div class="edu3-panel">
+          <span class="edu3-tag">${isInstitutional ? `Mesa do Professor · ${escapeText(institutionName)}` : 'Estúdio Independente'}</span>
+          <h2 style="margin:8px 0 12px; font-size:18.5px;">
+            ${isInstitutional ? 'Preparar disciplina / trilha para curadoria' : 'Publicar trilha como Educador Independente'}
+          </h2>
           ${
-            state.stInstitutionId
-              ? `
-            <div class="edu2-field">
-              <label>Visibilidade institucional</label>
-              <select id="st-visibility">
-                <option value="institution_only" ${state.stVisibility === 'institution_only' ? 'selected' : ''}>Exclusivo para membros da instituição</option>
-                <option value="public" ${state.stVisibility === 'public' ? 'selected' : ''}>Público na EloLume (com selo da instituição)</option>
-              </select>
-            </div>
-          `
-              : ''
+            isInstitutional
+              ? `<p style="font-size:13px; color:#475569; margin:0 0 12px;">Ao terminar, você envia sua trilha para a <strong>Curadoria da ${escapeText(institutionName)}</strong> revisar e publicar oficialmente para os alunos.</p>`
+              : `<p style="font-size:13px; color:#475569; margin:0 0 12px;">Sua trilha entra direto na vitrine aberta da EloLume como <strong>Educador Independente</strong> (e pode receber o selo de Educador Verificado).</p>`
           }
 
-          <div class="edu2-field">
-            <label>Título da Trilha</label>
-            <input id="st-title" value="${escapeText(state.stTitle)}" placeholder="Ex.: Resistência dos Materiais pela Raiz" />
+          <div class="edu3-field">
+            <label>Título da Trilha / Disciplina</label>
+            <input id="st-title" value="${escapeText(state.stTitle)}" placeholder="Ex.: Resistência dos Materiais I" />
           </div>
 
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-            <div class="edu2-field">
+            <div class="edu3-field">
               <label>Área</label>
               <select id="st-area">
                 ${AREAS.filter((a) => a !== 'Todas')
@@ -870,7 +821,7 @@ export function mount(stageElement, context = {}) {
                   .join('')}
               </select>
             </div>
-            <div class="edu2-field">
+            <div class="edu3-field">
               <label>Nível</label>
               <select id="st-level">
                 ${['Iniciante', 'Intermediário', 'Avançado', 'Universitário']
@@ -880,32 +831,32 @@ export function mount(stageElement, context = {}) {
             </div>
           </div>
 
-          <div class="edu2-field">
-            <label>Resumo curto da trilha</label>
-            <textarea id="st-summary" rows="2" placeholder="O que o aluno vai dominar de verdade nesta trilha?">${escapeText(state.stSummary)}</textarea>
+          <div class="edu3-field">
+            <label>Resumo curto</label>
+            <textarea id="st-summary" rows="2" placeholder="O que o aluno vai aprender nesta trilha?">${escapeText(state.stSummary)}</textarea>
           </div>
 
           <div style="border-top:1px solid #e2e8f0; margin-top:14px; padding-top:14px;">
-            <h3 style="margin:0 0 10px; font-size:15px;">Adicionar Aula na Trilha</h3>
-            <div class="edu2-field">
+            <h3 style="margin:0 0 10px; font-size:15px;">Adicionar Aula</h3>
+            <div class="edu3-field">
               <label>Título da Aula</label>
-              <input id="st-l-title" value="${escapeText(state.stLTitle)}" placeholder="Ex.: Aula 1 — Equilíbrio de Forças" />
+              <input id="st-l-title" value="${escapeText(state.stLTitle)}" placeholder="Ex.: Aula 01 — Fundamentos e Exemplos" />
             </div>
-            <div class="edu2-field">
-              <label>Link de Vídeo YouTube (opcional)</label>
+            <div class="edu3-field">
+              <label>Vídeo YouTube (opcional)</label>
               <input id="st-l-video" value="${escapeText(state.stLVideo)}" placeholder="https://youtube.com/watch?v=..." />
             </div>
-            <div class="edu2-field">
+            <div class="edu3-field">
               <label>Conteúdo da Aula</label>
-              <textarea id="st-l-body" rows="3" placeholder="Explique o conceito pela raiz, passo a passo...">${escapeText(state.stLBody)}</textarea>
+              <textarea id="st-l-body" rows="3" placeholder="Explique passo a passo pela raiz...">${escapeText(state.stLBody)}</textarea>
             </div>
-            <div class="edu2-field">
-              <label>Pergunta do Teste Feynman (para a LumeAI avaliar o aluno)</label>
-              <input id="st-l-feynman" value="${escapeText(state.stLFeynman)}" placeholder="Ex.: Explique com suas palavras o que garante o equilíbrio estático." />
+            <div class="edu3-field">
+              <label>Pergunta do Teste Feynman (LumeAI)</label>
+              <input id="st-l-feynman" value="${escapeText(state.stLFeynman)}" placeholder="O que o aluno precisa explicar com as próprias palavras?" />
             </div>
             <div style="display:grid; grid-template-columns:1.4fr 0.6fr; gap:10px;">
-              <div class="edu2-field">
-                <label>Livro da Biblioteca Viva (opcional — abre em 1 clique)</label>
+              <div class="edu3-field">
+                <label>Livro da Biblioteca Viva (opcional)</label>
                 <select id="st-l-book">
                   <option value="">Nenhum livro vinculado</option>
                   ${state.availableBooks
@@ -915,22 +866,22 @@ export function mount(stageElement, context = {}) {
                     .join('')}
                 </select>
               </div>
-              <div class="edu2-field">
-                <label>Página (opcional)</label>
-                <input id="st-l-page" type="number" min="1" value="${escapeText(state.stLPageNum)}" placeholder="Ex.: 12" />
+              <div class="edu3-field">
+                <label>Página</label>
+                <input id="st-l-page" type="number" min="1" value="${escapeText(state.stLPageNum)}" placeholder="Ex.: 14" />
               </div>
             </div>
-            <div class="edu2-field">
+            <div class="edu3-field">
               <label>Orientação de pesquisa no livro (opcional)</label>
-              <input id="st-l-book-note" value="${escapeText(state.stLBookNote)}" placeholder="Ex.: Leia a seção de exemplos resolvidos antes do teste." />
+              <input id="st-l-book-note" value="${escapeText(state.stLBookNote)}" placeholder="Ex.: Ler o capítulo 2 antes do exercício." />
             </div>
-            <button class="edu2-btn edu2-btn-outline" id="st-add-lesson" style="width:100%; justify-content:center;">+ Adicionar Aula à Lista</button>
+            <button class="edu3-btn edu3-btn-outline" id="st-add-lesson" style="width:100%; justify-content:center;">+ Adicionar Aula à Lista</button>
           </div>
         </div>
 
-        <div class="edu2-panel">
-          <h3 style="margin:0 0 6px; font-size:17px;">Aulas desta Trilha (${state.stDraftLessons.length})</h3>
-          <p style="margin:0 0 12px; font-size:13px; color:#64748b;">Cada aula entra encadeada na sequência de pré-requisito do Mapa pela Raiz.</p>
+        <div class="edu3-panel">
+          <h3 style="margin:0 0 6px; font-size:16.5px;">Aulas preparadas (${state.stDraftLessons.length})</h3>
+          <p style="margin:0 0 12px; font-size:12.5px; color:#64748b;">As aulas entram encadeadas na ordem de pré-requisito.</p>
 
           ${
             state.stDraftLessons.length
@@ -940,7 +891,7 @@ export function mount(stageElement, context = {}) {
               <div style="border:1px solid #dce3ee; border-radius:11px; padding:10px 12px; margin-bottom:8px; background:#f8fafc;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                   <strong style="font-size:13.5px;">Aula ${idx + 1}: ${escapeText(l.title)}</strong>
-                  <button class="edu2-btn edu2-btn-outline" data-st-del-lesson="${idx}" style="padding:3px 8px; font-size:11.5px;">Remover</button>
+                  <button class="edu3-btn edu3-btn-outline" data-st-del-lesson="${idx}" style="padding:3px 8px; font-size:11.5px;">Remover</button>
                 </div>
                 <div style="font-size:12px; color:#64748b; margin-top:4px;">
                   ${l.videoUrl ? '▶ Vídeo YouTube' : 'Texto'} ${l.linkedBookTitle ? `· Livro: ${escapeText(l.linkedBookTitle)}` : ''}
@@ -952,18 +903,18 @@ export function mount(stageElement, context = {}) {
               : `<div style="padding:18px; border:1px dashed #cbd5e1; border-radius:12px; text-align:center; color:#64748b; font-size:13px;">Adicione pelo menos 1 aula à esquerda.</div>`
           }
 
-          <div style="margin-top:16px; display:flex; flex-direction:column; gap:8px;">
+          <div style="margin-top:14px; display:flex; flex-direction:column; gap:8px;">
             ${
-              state.stInstitutionId && !isInstCurator
-                ? `<button class="edu2-btn edu2-btn-primary" id="st-submit-review" ${state.stSaving ? 'disabled' : ''} style="justify-content:center;">
+              isInstitutional
+                ? `<button class="edu3-btn edu3-btn-inst" id="st-submit-review" ${state.stSaving ? 'disabled' : ''} style="justify-content:center;">
                     ${state.stSaving ? 'Enviando...' : 'Enviar para Curadoria da Instituição'}
                   </button>`
-                : `<button class="edu2-btn edu2-btn-primary" id="st-publish-now" ${state.stSaving ? 'disabled' : ''} style="justify-content:center;">
-                    ${state.stSaving ? 'Publicando...' : state.stInstitutionId ? 'Publicar pela Instituição' : 'Publicar Trilha na Vitrine'}
+                : `<button class="edu3-btn edu3-btn-primary" id="st-publish-indep" ${state.stSaving ? 'disabled' : ''} style="justify-content:center;">
+                    ${state.stSaving ? 'Publicando...' : 'Publicar na Vitrine Aberta'}
                   </button>`
             }
-            <button class="edu2-btn edu2-btn-outline" id="st-save-draft" ${state.stSaving ? 'disabled' : ''} style="justify-content:center;">
-              Salvar como Rascunho Privado
+            <button class="edu3-btn edu3-btn-outline" id="st-save-draft" data-draft-mode="${mode}" ${state.stSaving ? 'disabled' : ''} style="justify-content:center;">
+              Salvar Rascunho Privado
             </button>
           </div>
         </div>
@@ -971,262 +922,519 @@ export function mount(stageElement, context = {}) {
     `;
   }
 
-  function renderInstituicao() {
+  // ============================================================================
+  // PORTA 1: UNIVERSO ABERTO (EDUCAÇÃO PÚBLICA)
+  // ============================================================================
+  function renderOpenWorld() {
+    const publicTracks = getPublicTracks();
+    const filtered =
+      state.selectedArea === 'Todas'
+        ? publicTracks
+        : publicTracks.filter((t) => (t.area || '').toLowerCase() === state.selectedArea.toLowerCase());
+
+    let content = '';
+    if (state.openTab === 'vitrine') {
+      content = `
+        <div class="edu3-bridge">
+          <div>
+            <h3>Procurando o Curso Completo de Computação (87 aulas + Laboratórios)?</h3>
+            <p>Ele mora no <strong>Mundo Tecnologia</strong>, junto com o Raio-X Vivo, portas lógicas e simuladores práticos.</p>
+          </div>
+          <button class="edu3-btn edu3-btn-inst" data-edu-nav="/tecnologia">Ir para Mundo Tecnologia →</button>
+        </div>
+
+        <div class="edu3-filters">
+          ${AREAS.map(
+            (area) => `
+            <button class="edu3-chip ${state.selectedArea === area ? 'active' : ''}" data-edu-area="${escapeText(area)}">${escapeText(area)}</button>
+          `
+          ).join('')}
+        </div>
+
+        <div class="edu3-grid">
+          ${
+            filtered.length
+              ? filtered
+                  .map(
+                    (t) => `
+              <article class="edu3-card">
+                <div class="edu3-meta">
+                  <span class="edu3-tag">${escapeText(t.area)} · ${escapeText(t.level)}</span>
+                  ${renderOriginBadge(t)}
+                </div>
+                <h2>${escapeText(t.title)}</h2>
+                <p>${escapeText(t.summary || 'Trilha pela raiz com validação Feynman.')}</p>
+                <div style="font-size:12.5px; color:#475569; border-top:1px solid #eef2f7; padding-top:8px;">
+                  Por <strong>${escapeText(t.authorDisplayName)}</strong> · ${t.nodes.length} aula(s)
+                </div>
+                <div style="display:flex; justify-content:flex-end;">
+                  <button class="edu3-btn edu3-btn-primary" data-edu-open-track="${escapeText(t.id)}">Abrir trilha →</button>
+                </div>
+              </article>
+            `
+                  )
+                  .join('')
+              : `<div class="edu3-panel" style="grid-column:1/-1; text-align:center; color:#64748b;">Nenhuma trilha pública nesta área ainda.</div>`
+          }
+        </div>
+      `;
+    } else if (state.openTab === 'caderno') {
+      content = `
+        <div class="edu3-two-col">
+          <div class="edu3-panel">
+            <span class="edu3-tag">Caderno Vivo · 1 / 7 / 30 dias</span>
+            <h2 style="margin:8px 0 12px; font-size:18px;">Criar cartão de revisão espaçada</h2>
+            <form id="edu-card-form">
+              <div class="edu3-field">
+                <label>Pergunta / Conceito (Frente)</label>
+                <input id="edu-fc-front" value="${escapeText(state.newFront)}" placeholder="Ex.: O que é uma função?" />
+              </div>
+              <div class="edu3-field">
+                <label>Explicação com suas palavras (Verso)</label>
+                <textarea id="edu-fc-back" rows="3" placeholder="Regra que transforma cada entrada em uma única saída...">${escapeText(state.newBack)}</textarea>
+              </div>
+              <button type="submit" class="edu3-btn edu3-btn-primary" ${state.savingCard ? 'disabled' : ''}>
+                ${state.savingCard ? 'Salvando...' : '+ Salvar cartão'}
+              </button>
+            </form>
+          </div>
+
+          <div class="edu3-panel">
+            <h3 style="margin:0 0 10px; font-size:16.5px;">Meus cartões (${state.flashcards.length})</h3>
+            ${
+              state.flashcards.length
+                ? state.flashcards
+                    .map((fc) => {
+                      const flipped = state.flippedIds.has(fc.id);
+                      return `
+                    <div style="border:1px solid #dce3ee; border-radius:12px; padding:12px; margin-bottom:10px; background:#f8fafc;">
+                      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#64748b; margin-bottom:4px;">
+                        <span>${escapeText(fc.track_title || 'Estudo')}</span>
+                        <span>${escapeText(formatNextReviewLabel(fc.next_review_at))}</span>
+                      </div>
+                      <div style="font-weight:700; font-size:14px;">${escapeText(fc.front)}</div>
+                      ${flipped ? `<div style="margin-top:8px; padding-top:8px; border-top:1px solid #e2e8f0; font-size:13.5px; color:#334155;">${escapeText(fc.back)}</div>` : ''}
+                      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">
+                        <button class="edu3-btn edu3-btn-outline" data-edu-flip="${escapeText(fc.id)}" style="padding:5px 10px; font-size:12px;">${flipped ? 'Ocultar' : 'Ver resposta'}</button>
+                        <button class="edu3-btn edu3-btn-outline" data-edu-review="${escapeText(fc.id)}" data-edu-days="1" style="padding:5px 9px; font-size:12px;">1d</button>
+                        <button class="edu3-btn edu3-btn-outline" data-edu-review="${escapeText(fc.id)}" data-edu-days="7" style="padding:5px 9px; font-size:12px;">7d</button>
+                        <button class="edu3-btn edu3-btn-outline" data-edu-review="${escapeText(fc.id)}" data-edu-days="30" style="padding:5px 9px; font-size:12px;">30d</button>
+                        <button class="edu3-btn edu3-btn-outline" data-edu-del-fc="${escapeText(fc.id)}" style="padding:5px 9px; font-size:12px; color:#991b1b;">Excluir</button>
+                      </div>
+                    </div>
+                  `;
+                    })
+                    .join('')
+                : `<p style="font-size:13.5px; color:#64748b; margin:0;">Nenhum cartão salvo ainda.</p>`
+            }
+          </div>
+        </div>
+      `;
+    } else if (state.openTab === 'salas') {
+      content = `
+        <div class="edu3-two-col">
+          <div class="edu3-panel">
+            <span class="edu3-tag">Pomodoro · Foco 25/5</span>
+            <div id="edu-pomo-clock" style="font-size:42px; font-weight:800; margin:12px 0 8px;">${formatClock(state.pomodoroSeconds)}</div>
+            <div class="edu3-field">
+              <label>Meta deste bloco</label>
+              <input id="edu-pomo-goal" value="${escapeText(state.pomodoroGoal)}" />
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button class="edu3-btn edu3-btn-primary" id="edu-pomo-toggle">${state.pomodoroRunning ? 'Pausar' : 'Iniciar 25 min'}</button>
+              <button class="edu3-btn edu3-btn-outline" id="edu-pomo-reset">Reiniciar</button>
+            </div>
+          </div>
+
+          <div class="edu3-panel">
+            <h3 style="margin:0 0 10px; font-size:16.5px;">Salas de Estudo da Comunidade</h3>
+            <form id="edu-room-form" style="display:flex; gap:8px; margin-bottom:14px;">
+              <input id="edu-room-title" value="${escapeText(state.newRoomTitle)}" placeholder="Ex.: Revisão de Cálculo I — 25 min" style="flex:1; border:1px solid #cfd8e5; border-radius:10px; padding:8px 11px;" />
+              <button type="submit" class="edu3-btn edu3-btn-primary" ${state.creatingRoom ? 'disabled' : ''}>Abrir sala</button>
+            </form>
+            ${
+              state.rooms.length
+                ? state.rooms
+                    .map(
+                      (r) => `
+                  <div style="border:1px solid #dce3ee; border-radius:11px; padding:10px 12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <div>
+                      <strong style="font-size:13.5px;">${escapeText(r.title)}</strong>
+                      <div style="font-size:12px; color:#64748b;">Por ${escapeText(r.creator_name || 'Membro EloLume')}</div>
+                    </div>
+                    <button class="edu3-btn edu3-btn-outline" data-edu-join-room="${escapeText(r.title)}" style="padding:5px 10px; font-size:12px;">Entrar</button>
+                  </div>
+                `
+                    )
+                    .join('')
+                : `<p style="font-size:13px; color:#64748b; margin:0;">Nenhuma sala aberta agora.</p>`
+            }
+          </div>
+        </div>
+      `;
+    } else if (state.openTab === 'indep_studio') {
+      const user = getUser();
+      content = !user
+        ? `<div class="edu3-panel" style="text-align:center; padding:32px;">
+             <h2 style="margin:0 0 8px;">Educador Independente</h2>
+             <p style="color:#475569; margin:0 0 16px;">Entre na sua conta EloLume para publicar trilhas públicas como educador independente.</p>
+             <button class="edu3-btn edu3-btn-primary" id="edu-open-auth">Entrar / Criar Conta</button>
+           </div>`
+        : renderStudioBuilder({ mode: 'independent', institutionName: null });
+    }
+
+    return `
+      <section class="edu3-banner">
+        <span class="edu3-badge"><span class="edu3-dot"></span> Mundo Educação · Universo Aberto</span>
+        <h1>Aprender pela raiz, em um ecossistema de verdade.</h1>
+        <p>Trilhas da EloLume, de educadores independentes e cursos abertos de instituições parceiras — com vídeo, Teste Feynman pela LumeAI e livros abertos direto na Biblioteca Viva.</p>
+      </section>
+
+      <nav class="edu3-tabs">
+        <div class="edu3-tabs-left">
+          <button class="edu3-tab ${state.openTab === 'vitrine' ? 'active' : ''}" data-open-tab="vitrine">Trilhas Públicas <span class="edu3-pill">${publicTracks.length}</span></button>
+          <button class="edu3-tab ${state.openTab === 'caderno' ? 'active' : ''}" data-open-tab="caderno">Caderno &amp; Revisão <span class="edu3-pill">${state.flashcards.length}</span></button>
+          <button class="edu3-tab ${state.openTab === 'salas' ? 'active' : ''}" data-open-tab="salas">Salas de Foco</button>
+        </div>
+        <button class="edu3-btn ${state.openTab === 'indep_studio' ? 'edu3-btn-primary' : 'edu3-btn-outline'}" data-open-tab="indep_studio">
+          + Educador Independente
+        </button>
+      </nav>
+
+      ${content}
+    `;
+  }
+
+  // ============================================================================
+  // PORTA 2: MINHA INSTITUIÇÃO (CAMPUS DIGITAL SEPARADO POR PAPEL — RBAC)
+  // ============================================================================
+  function renderCampusGate() {
     const user = getUser();
     if (!user) {
       return `
-        <div class="edu2-panel" style="text-align:center; padding:32px;">
-          <h2 style="margin:0 0 8px;">Vínculo Institucional</h2>
-          <p style="color:#475569; margin:0 0 16px;">Faça login para ativar seu código de convite de escola ou universidade parceira.</p>
-          <button class="edu2-btn edu2-btn-primary" id="edu-open-auth">Entrar / Criar Conta</button>
+        <div class="edu3-panel" style="max-width:560px; margin:20px auto; text-align:center; padding:30px;">
+          <span class="edu3-badge edu3-badge-inst"><span class="edu3-dot edu3-dot-inst"></span> Acesso Institucional</span>
+          <h2 style="margin:12px 0 8px;">Entre na sua conta EloLume</h2>
+          <p style="font-size:13.5px; color:#475569; margin:0 0 18px;">
+            O acesso ao Campus da sua escola ou universidade usa o seu login único EloLume + o código de autenticação fornecido pela instituição.
+          </p>
+          <button class="edu3-btn edu3-btn-inst" id="edu-open-auth">Entrar / Criar Conta</button>
         </div>
       `;
     }
 
     return `
-      <div class="edu2-two-col">
-        <div class="edu2-panel">
-          <span class="edu2-tag">Autenticação Institucional</span>
-          <h2 style="margin:6px 0 8px; font-size:19px;">Ativar código da sua Escola ou Universidade</h2>
-          <p style="font-size:13.5px; color:#475569; margin:0 0 14px;">
-            Recebeu um código de convite da coordenação? Ative aqui para liberar o acesso único às trilhas e bibliotecas exclusivas da sua instituição.
-          </p>
-          <form id="edu-invite-form" style="display:flex; gap:8px; flex-wrap:wrap;">
-            <input id="edu-invite-code" value="${escapeText(state.inviteCode)}" placeholder="Ex.: FEA-ENG-2027" style="flex:1; min-width:180px; border:1px solid #cfd8e5; border-radius:10px; padding:9px 12px;" />
-            <button type="submit" class="edu2-btn edu2-btn-primary" ${state.redeemingInvite ? 'disabled' : ''}>
-              ${state.redeemingInvite ? 'Validando...' : 'Ativar vínculo'}
-            </button>
-          </form>
+      <div class="edu3-panel" style="max-width:580px; margin:16px auto; padding:26px;">
+        <span class="edu3-badge edu3-badge-inst"><span class="edu3-dot edu3-dot-inst"></span> Autenticação de Campus</span>
+        <h2 style="margin:10px 0 6px; font-size:20px;">Entrar na sua Escola ou Universidade</h2>
+        <p style="font-size:13.5px; color:#475569; margin:0 0 16px;">
+          Digite o código de autenticação fornecido pela sua instituição (Aluno/RA, Professor ou Coordenação). O ambiente do Campus será liberado automaticamente conforme o seu papel.
+        </p>
+        <form id="edu-invite-form" style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input id="edu-invite-code" value="${escapeText(state.inviteCode)}" placeholder="Ex.: FEA-A9K2" style="flex:1; min-width:200px; border:1px solid #cfd8e5; border-radius:10px; padding:10px 12px; font-size:14px;" />
+          <button type="submit" class="edu3-btn edu3-btn-inst" ${state.redeemingInvite ? 'disabled' : ''}>
+            ${state.redeemingInvite ? 'Autenticando...' : 'Entrar no Campus'}
+          </button>
+        </form>
+      </div>
+    `;
+  }
 
-          <div style="margin-top:18px; border-top:1px solid #e2e8f0; padding-top:14px;">
-            <h3 style="margin:0 0 10px; font-size:15px;">Meus vínculos ativos (${state.myMemberships.length})</h3>
-            ${
-              state.myMemberships.length
-                ? state.myMemberships
-                    .map(
-                      (m) => `
-                  <div style="padding:10px 12px; border:1px solid #dce3ee; border-radius:11px; margin-bottom:8px; background:#f8fafc;">
-                    <strong>${escapeText(m.institutions?.name || 'Instituição')}</strong>
-                    <div style="font-size:12.5px; color:#475569;">Papel: ${escapeText(roleLabel(m.role))} · Status: Ativo</div>
-                  </div>
-                `
-                    )
-                    .join('')
-                : `<p style="font-size:13px; color:#64748b; margin:0;">Você ainda não possui vínculo institucional ativo. Continua podendo estudar todas as trilhas públicas e publicar como Educador Independente.</p>`
-            }
-          </div>
-        </div>
+  function renderCampusStudentView(mem) {
+    const instId = mem.institution_id;
+    const instName = mem.institutions?.name || 'Minha Instituição';
+    const instTracks = getInstitutionPublishedTracks(instId);
 
-        <div class="edu2-panel">
-          <span class="edu2-tag">Curadoria Institucional</span>
-          <h2 style="margin:6px 0 8px; font-size:19px;">Trilhas aguardando publicação (${state.pendingInstTracks.length})</h2>
-          <p style="font-size:13px; color:#64748b; margin:0 0 12px;">
-            Quando um professor envia uma trilha institucional, a equipe da instituição revisa e publica por aqui.
+    return `
+      <div style="margin-bottom:12px;">
+        <h2 style="margin:0 0 4px; font-size:18px;">Disciplinas e Trilhas · ${escapeText(instName)}</h2>
+        <p style="margin:0; font-size:13px; color:#475569;">Conteúdo oficial disponibilizado pela sua instituição. Livros indicados abrem direto na Biblioteca Viva sem novo login.</p>
+      </div>
+      <div class="edu3-grid">
+        ${
+          instTracks.length
+            ? instTracks
+                .map(
+                  (t) => `
+            <article class="edu3-card">
+              <div class="edu3-meta">
+                <span class="edu3-tag">${escapeText(t.area)} · ${escapeText(t.level)}</span>
+                ${renderOriginBadge(t)}
+              </div>
+              <h2>${escapeText(t.title)}</h2>
+              <p>${escapeText(t.summary || 'Disciplina oficial da instituição.')}</p>
+              <div style="font-size:12.5px; color:#475569; border-top:1px solid #eef2f7; padding-top:8px;">
+                Prof. <strong>${escapeText(t.authorDisplayName)}</strong> · ${t.nodes.length} aula(s)
+              </div>
+              <div style="display:flex; justify-content:flex-end;">
+                <button class="edu3-btn edu3-btn-inst" data-edu-open-track="${escapeText(t.id)}">Estudar disciplina →</button>
+              </div>
+            </article>
+          `
+                )
+                .join('')
+            : `<div class="edu3-panel" style="grid-column:1/-1; color:#64748b; font-size:13.5px;">A curadoria de ${escapeText(instName)} ainda não publicou disciplinas neste campus.</div>`
+        }
+      </div>
+    `;
+  }
+
+  function renderCampusProfessorView(mem) {
+    const user = getUser();
+    const instId = mem.institution_id;
+    const instName = mem.institutions?.name || 'Minha Instituição';
+    const mySubmissions = state.dbTracks.filter((t) => t.institutionId === instId && t.authorId === user?.id);
+
+    return `
+      ${renderStudioBuilder({ mode: 'institution', institutionName: instName })}
+
+      <div class="edu3-panel" style="margin-top:16px;">
+        <h3 style="margin:0 0 8px; font-size:16.5px;">Meus envios para ${escapeText(instName)} (${mySubmissions.length})</h3>
+        ${
+          mySubmissions.length
+            ? mySubmissions
+                .map(
+                  (t) => `
+              <div style="border:1px solid #dce3ee; border-radius:11px; padding:11px 13px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; background:#f8fafc;">
+                <div>
+                  <strong style="font-size:14px;">${escapeText(t.title)}</strong>
+                  <div style="font-size:12px; color:#475569;">${t.nodes.length} aula(s) · Status: <strong>${escapeText(statusLabel(t.status))}</strong></div>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  ${
+                    t.status === 'draft'
+                      ? `<button class="edu3-btn edu3-btn-inst" data-prof-resubmit="${escapeText(t.id)}" style="padding:6px 11px; font-size:12px;">Enviar para Curadoria</button>`
+                      : ''
+                  }
+                  <button class="edu3-btn edu3-btn-outline" data-edu-open-track="${escapeText(t.id)}" style="padding:6px 11px; font-size:12px;">Visualizar</button>
+                </div>
+              </div>
+            `
+                )
+                .join('')
+            : `<p style="font-size:13px; color:#64748b; margin:0;">Você ainda não preparou nenhuma disciplina para esta instituição.</p>`
+        }
+      </div>
+    `;
+  }
+
+  function renderCampusCuratorView(mem) {
+    const instId = mem.institution_id;
+    const instName = mem.institutions?.name || 'Minha Instituição';
+    const instSlug = mem.institutions?.slug || 'INST';
+    const pending = state.dbTracks.filter((t) => t.institutionId === instId && t.status === 'pending_institution_review');
+    const published = getInstitutionPublishedTracks(instId);
+
+    return `
+      <div class="edu3-two-col">
+        <div class="edu3-panel">
+          <span class="edu3-tag">Painel da Curadoria · ${escapeText(instName)}</span>
+          <h2 style="margin:8px 0 6px; font-size:18px;">Fila de Revisão dos Professores (${pending.length})</h2>
+          <p style="margin:0 0 12px; font-size:13px; color:#64748b;">
+            Revise as aulas enviadas pelos professores. Você pode publicar no Campus, publicar na vitrine aberta ou devolver para ajuste.
           </p>
           ${
-            state.pendingInstTracks.length
-              ? state.pendingInstTracks
+            pending.length
+              ? pending
                   .map(
                     (t) => `
                 <div style="border:1px solid #dce3ee; border-radius:12px; padding:12px; margin-bottom:10px; background:#f8fafc;">
                   <strong>${escapeText(t.title)}</strong>
-                  <div style="font-size:12.5px; color:#475569; margin:3px 0 8px;">
-                    Enviada por ${escapeText(t.authorDisplayName)} · ${escapeText(t.institutionName || '')} · ${t.nodes.length} aula(s)
+                  <div style="font-size:12.5px; color:#475569; margin:3px 0 10px;">
+                    Prof. ${escapeText(t.authorDisplayName)} · ${t.nodes.length} aula(s) · ${escapeText(t.area)}
                   </div>
-                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button class="edu2-btn edu2-btn-primary" data-inst-approve="${escapeText(t.id)}" data-inst-vis="institution_only">Publicar (Exclusiva)</button>
-                    <button class="edu2-btn edu2-btn-outline" data-inst-approve="${escapeText(t.id)}" data-inst-vis="public">Publicar (Pública)</button>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="edu3-btn edu3-btn-outline" data-edu-open-track="${escapeText(t.id)}" style="padding:6px 10px; font-size:12px;">Revisar aulas</button>
+                    <button class="edu3-btn edu3-btn-inst" data-inst-approve="${escapeText(t.id)}" data-inst-vis="institution_only" style="padding:6px 10px; font-size:12px;">Publicar (Exclusiva)</button>
+                    <button class="edu3-btn edu3-btn-primary" data-inst-approve="${escapeText(t.id)}" data-inst-vis="public" style="padding:6px 10px; font-size:12px;">Publicar (Pública)</button>
+                    <button class="edu3-btn edu3-btn-outline" data-inst-return="${escapeText(t.id)}" style="padding:6px 10px; font-size:12px; color:#92400e;">Devolver p/ ajuste</button>
                   </div>
                 </div>
               `
                   )
                   .join('')
-              : `<div style="padding:16px; border:1px dashed #cbd5e1; border-radius:12px; color:#64748b; font-size:13px;">Nenhuma trilha pendente de curadoria institucional no momento.</div>`
+              : `<div style="padding:16px; border:1px dashed #cbd5e1; border-radius:12px; color:#64748b; font-size:13px;">Nenhuma trilha aguardando curadoria agora.</div>`
           }
-        </div>
-      </div>
-    `;
-  }
 
-  function renderCaderno() {
-    return `
-      <div class="edu2-two-col">
-        <div class="edu2-panel">
-          <span class="edu2-tag">Caderno Vivo · 1 / 7 / 30 dias</span>
-          <h2 style="margin:6px 0 12px; font-size:19px;">Criar cartão de revisão espaçada</h2>
-          <form id="edu-card-form">
-            <div class="edu2-field">
-              <label>Pergunta / Conceito (Frente)</label>
-              <input id="edu-fc-front" value="${escapeText(state.newFront)}" placeholder="Ex.: O que é uma função?" />
+          <div style="margin-top:16px; border-top:1px solid #e2e8f0; padding-top:12px;">
+            <h3 style="margin:0 0 8px; font-size:15px;">Já publicadas neste Campus (${published.length})</h3>
+            ${
+              published.length
+                ? published
+                    .map(
+                      (t) => `
+                  <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:6px; font-size:13px;">
+                    <span><strong>${escapeText(t.title)}</strong> (${t.visibility === 'institution_only' ? 'Exclusiva' : 'Pública'})</span>
+                    <button class="edu3-btn edu3-btn-outline" data-edu-open-track="${escapeText(t.id)}" style="padding:4px 9px; font-size:11.5px;">Abrir</button>
+                  </div>
+                `
+                    )
+                    .join('')
+                : `<p style="font-size:12.5px; color:#64748b; margin:0;">Nenhuma disciplina publicada ainda.</p>`
+            }
+          </div>
+        </div>
+
+        <div class="edu3-panel">
+          <span class="edu3-tag">Autenticação &amp; Convites</span>
+          <h2 style="margin:8px 0 6px; font-size:18px;">Gerar Código de Acesso do Campus</h2>
+          <p style="margin:0 0 12px; font-size:13px; color:#64748b;">
+            Gere códigos separados por papel para alunos (RA), professores ou equipe de curadoria entrarem autenticados.
+          </p>
+          <form id="inst-create-invite-form">
+            <div style="display:grid; grid-template-columns:1.2fr 0.8fr; gap:10px;">
+              <div class="edu3-field">
+                <label>Papel do código</label>
+                <select id="inst-inv-role">
+                  <option value="student" ${state.newInviteRole === 'student' ? 'selected' : ''}>Aluno</option>
+                  <option value="professor" ${state.newInviteRole === 'professor' ? 'selected' : ''}>Professor</option>
+                  <option value="institution_curator" ${state.newInviteRole === 'institution_curator' ? 'selected' : ''}>Curador</option>
+                </select>
+              </div>
+              <div class="edu3-field">
+                <label>Limite de usos</label>
+                <input id="inst-inv-max" type="number" min="1" max="5000" value="${escapeText(state.newInviteMaxUses)}" />
+              </div>
             </div>
-            <div class="edu2-field">
-              <label>Explicação com suas palavras (Verso)</label>
-              <textarea id="edu-fc-back" rows="3" placeholder="Regra que transforma cada entrada em uma única saída...">${escapeText(state.newBack)}</textarea>
-            </div>
-            <button type="submit" class="edu2-btn edu2-btn-primary" ${state.savingCard ? 'disabled' : ''}>
-              ${state.savingCard ? 'Salvando...' : '+ Salvar cartão no Caderno'}
+            <button type="submit" class="edu3-btn edu3-btn-inst" data-inst-slug="${escapeText(instSlug)}" ${state.creatingInvite ? 'disabled' : ''}>
+              ${state.creatingInvite ? 'Gerando...' : '+ Gerar novo código'}
             </button>
           </form>
-        </div>
 
-        <div class="edu2-panel">
-          <h3 style="margin:0 0 10px; font-size:17px;">Meus cartões (${state.flashcards.length})</h3>
-          ${
-            state.flashcards.length
-              ? state.flashcards
-                  .map((fc) => {
-                    const flipped = state.flippedIds.has(fc.id);
-                    return `
-                  <div style="border:1px solid #dce3ee; border-radius:12px; padding:12px; margin-bottom:10px; background:#f8fafc;">
-                    <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#64748b; margin-bottom:4px;">
-                      <span>${escapeText(fc.track_title || 'Estudo')}</span>
-                      <span>${escapeText(formatNextReviewLabel(fc.next_review_at))}</span>
+          <div style="margin-top:14px; border-top:1px solid #e2e8f0; padding-top:12px;">
+            <h3 style="margin:0 0 8px; font-size:14.5px;">Códigos ativos (${state.instInvites.length})</h3>
+            ${
+              state.instInvites.length
+                ? state.instInvites
+                    .map(
+                      (inv) => `
+                  <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid #dce3ee; border-radius:9px; margin-bottom:6px; background:#f8fafc; font-size:12.5px;">
+                    <div>
+                      <strong style="font-family:monospace; font-size:13.5px;">${escapeText(inv.code)}</strong>
+                      <span style="color:#475569; margin-left:6px;">${escapeText(roleLabel(inv.role))}</span>
                     </div>
-                    <div style="font-weight:700; font-size:14px;">${escapeText(fc.front)}</div>
-                    ${flipped ? `<div style="margin-top:8px; padding-top:8px; border-top:1px solid #e2e8f0; font-size:13.5px; color:#334155;">${escapeText(fc.back)}</div>` : ''}
-                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">
-                      <button class="edu2-btn edu2-btn-outline" data-edu-flip="${escapeText(fc.id)}" style="padding:5px 10px; font-size:12px;">${flipped ? 'Ocultar resposta' : 'Ver resposta'}</button>
-                      <button class="edu2-btn edu2-btn-outline" data-edu-review="${escapeText(fc.id)}" data-edu-days="1" style="padding:5px 9px; font-size:12px;">1d</button>
-                      <button class="edu2-btn edu2-btn-outline" data-edu-review="${escapeText(fc.id)}" data-edu-days="7" style="padding:5px 9px; font-size:12px;">7d</button>
-                      <button class="edu2-btn edu2-btn-outline" data-edu-review="${escapeText(fc.id)}" data-edu-days="30" style="padding:5px 9px; font-size:12px;">30d</button>
-                      <button class="edu2-btn edu2-btn-outline" data-edu-del-fc="${escapeText(fc.id)}" style="padding:5px 9px; font-size:12px; color:#991b1b;">Excluir</button>
-                    </div>
+                    <span style="color:#64748b;">${inv.uses_count}/${inv.max_uses} usos</span>
                   </div>
-                `;
-                  })
-                  .join('')
-              : `<p style="font-size:13.5px; color:#64748b; margin:0;">Nenhum cartão salvo ainda. Crie seu primeiro cartão ao lado!</p>`
-          }
+                `
+                    )
+                    .join('')
+                : `<p style="font-size:12.5px; color:#64748b; margin:0;">Nenhum código gerado ainda.</p>`
+            }
+          </div>
         </div>
       </div>
     `;
   }
 
-  function renderSalas() {
-    return `
-      <div class="edu2-two-col">
-        <div class="edu2-panel">
-          <span class="edu2-tag">Pomodoro · Foco 25/5</span>
-          <div id="edu-pomo-clock" style="font-size:44px; font-weight:800; letter-spacing:-0.03em; margin:12px 0 8px; color:#102422;">
-            ${formatClock(state.pomodoroSeconds)}
-          </div>
-          <div class="edu2-field">
-            <label>Meta deste bloco de foco</label>
-            <input id="edu-pomo-goal" value="${escapeText(state.pomodoroGoal)}" />
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button class="edu2-btn edu2-btn-primary" id="edu-pomo-toggle">${state.pomodoroRunning ? 'Pausar' : 'Iniciar 25 min'}</button>
-            <button class="edu2-btn edu2-btn-outline" id="edu-pomo-reset">Reiniciar</button>
-          </div>
-        </div>
+  function renderCampusWorld() {
+    const activeMem = getActiveMembership();
+    if (!activeMem || state.showJoinMoreForm) {
+      return `
+        ${
+          activeMem
+            ? `<div style="margin-bottom:10px;"><button class="edu3-btn edu3-btn-outline" id="campus-cancel-join">← Voltar ao meu Campus</button></div>`
+            : ''
+        }
+        ${renderCampusGate()}
+      `;
+    }
 
-        <div class="edu2-panel">
-          <h3 style="margin:0 0 10px; font-size:17px;">Salas de Estudo da Comunidade</h3>
-          <form id="edu-room-form" style="display:flex; gap:8px; margin-bottom:14px;">
-            <input id="edu-room-title" value="${escapeText(state.newRoomTitle)}" placeholder="Ex.: Revisão de Cálculo I — 25 min" style="flex:1; border:1px solid #cfd8e5; border-radius:10px; padding:8px 11px;" />
-            <button type="submit" class="edu2-btn edu2-btn-primary" ${state.creatingRoom ? 'disabled' : ''}>Abrir sala</button>
-          </form>
-          ${
-            state.rooms.length
-              ? state.rooms
-                  .map(
-                    (r) => `
-                <div style="border:1px solid #dce3ee; border-radius:11px; padding:10px 12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                  <div>
-                    <strong style="font-size:13.5px;">${escapeText(r.title)}</strong>
-                    <div style="font-size:12px; color:#64748b;">Por ${escapeText(r.creator_name || 'Membro EloLume')}</div>
-                  </div>
-                  <button class="edu2-btn edu2-btn-outline" data-edu-join-room="${escapeText(r.title)}" style="padding:5px 10px; font-size:12px;">Entrar</button>
-                </div>
-              `
-                  )
-                  .join('')
-              : `<p style="font-size:13px; color:#64748b; margin:0;">Nenhuma sala aberta agora. Crie a primeira acima!</p>`
-          }
+    const instName = activeMem.institutions?.name || 'Minha Instituição';
+    let roleBody = '';
+    if (activeMem.role === 'student') {
+      roleBody = renderCampusStudentView(activeMem);
+    } else if (activeMem.role === 'professor') {
+      roleBody = renderCampusProfessorView(activeMem);
+    } else {
+      roleBody = renderCampusCuratorView(activeMem);
+    }
+
+    return `
+      <section class="edu3-banner edu3-banner-campus">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span class="edu3-badge edu3-badge-inst"><span class="edu3-dot edu3-dot-inst"></span> Campus Institucional · ${escapeText(roleLabel(activeMem.role))}</span>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            ${
+              state.myMemberships.length > 1
+                ? `<select id="campus-switch-inst" style="border:1px solid #c5d5ec; border-radius:9px; padding:6px 10px; font-size:12.5px; background:#fff;">
+                    ${state.myMemberships
+                      .map(
+                        (m) =>
+                          `<option value="${escapeText(m.institution_id)}" ${m.institution_id === activeMem.institution_id ? 'selected' : ''}>${escapeText(m.institutions?.name || 'Instituição')} (${escapeText(roleLabel(m.role))})</option>`
+                      )
+                      .join('')}
+                  </select>`
+                : ''
+            }
+            <button class="edu3-btn edu3-btn-outline" id="campus-add-another" style="padding:6px 11px; font-size:12px;">+ Outro código</button>
+          </div>
         </div>
-      </div>
+        <h1>${escapeText(instName)}</h1>
+        <p>Você está autenticado no ambiente institucional como <strong>${escapeText(roleLabel(activeMem.role))}</strong>. Para passear pelo Social público ou trilhas abertas, alterne para <strong>Universo Aberto</strong> na barra acima.</p>
+      </section>
+
+      ${roleBody}
     `;
   }
 
   function render() {
     const openedTrack = getOpenedTrack();
-    const totalTracks = getAllTracks().length;
-
-    let bodyHtml = '';
-    if (state.activeTab === 'vitrine') {
-      bodyHtml = openedTrack ? renderTrackDetail(openedTrack) : renderVitrine();
-    } else if (state.activeTab === 'studio') {
-      bodyHtml = renderStudio();
-    } else if (state.activeTab === 'instituicao') {
-      bodyHtml = renderInstituicao();
-    } else if (state.activeTab === 'caderno') {
-      bodyHtml = renderCaderno();
-    } else if (state.activeTab === 'salas') {
-      bodyHtml = renderSalas();
-    }
+    const activeMem = getActiveMembership();
 
     stageElement.innerHTML = `
-      <div class="edu2-wrap">
-        <section class="edu2-hero">
-          <div class="edu2-hero-top">
-            <span class="edu2-badge"><span class="edu2-dot"></span> Mundo Educação · Escola Aberta &amp; Institucional</span>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button class="edu2-btn edu2-btn-primary" data-edu-tab="studio">+ Estúdio do Educador</button>
-              <button class="edu2-btn edu2-btn-ghost" data-edu-tab="instituicao">Minha Instituição</button>
-            </div>
+      <div class="edu3-wrap">
+        <div class="edu3-ctx-bar">
+          <div class="edu3-ctx-switch">
+            <button class="edu3-ctx-btn ${state.portalMode === 'open' ? 'active' : ''}" data-portal-mode="open">Universo Aberto</button>
+            <button class="edu3-ctx-btn ${state.portalMode === 'campus' ? 'active' : ''}" data-portal-mode="campus">
+              Minha Instituição${activeMem ? ` · ${escapeText(activeMem.institutions?.name || '')}` : ''}
+            </button>
           </div>
-          <h1>Aprender pela raiz, em um ecossistema de verdade.</h1>
-          <p>Trilhas da EloLume, de educadores independentes e de escolas ou universidades parceiras — com vídeo, Teste Feynman pela LumeAI e livros abertos direto na Biblioteca Viva sem sair da aula.</p>
-        </section>
+          <div style="font-size:12.5px; color:#64748b;">
+            ${state.portalMode === 'campus' ? 'Ambiente institucional isolado por papel' : 'Educação aberta da EloLume'}
+          </div>
+        </div>
 
-        <nav class="edu2-tabs">
-          <button class="edu2-tab ${state.activeTab === 'vitrine' ? 'active' : ''}" data-edu-tab="vitrine">Trilhas <span class="edu2-pill">${totalTracks}</span></button>
-          <button class="edu2-tab ${state.activeTab === 'studio' ? 'active' : ''}" data-edu-tab="studio">Estúdio do Educador</button>
-          <button class="edu2-tab ${state.activeTab === 'instituicao' ? 'active' : ''}" data-edu-tab="instituicao">Minha Instituição <span class="edu2-pill">${state.myMemberships.length}</span></button>
-          <button class="edu2-tab ${state.activeTab === 'caderno' ? 'active' : ''}" data-edu-tab="caderno">Caderno &amp; Revisão <span class="edu2-pill">${state.flashcards.length}</span></button>
-          <button class="edu2-tab ${state.activeTab === 'salas' ? 'active' : ''}" data-edu-tab="salas">Salas de Foco</button>
-        </nav>
-
-        ${bodyHtml}
+        ${openedTrack ? renderTrackDetail(openedTrack) : state.portalMode === 'campus' ? renderCampusWorld() : renderOpenWorld()}
       </div>
     `;
   }
 
-  async function saveTrackToSupabase(targetStatus) {
+  async function saveTrack({ mode, targetStatus }) {
     const user = getUser();
     if (!user) {
       openAuthModal('signup');
       return;
     }
     if (!state.stTitle.trim() || !state.stDraftLessons.length) {
-      showToast('Preencha o título da trilha e adicione pelo menos 1 aula.', 'error');
+      showToast('Preencha o título e adicione pelo menos 1 aula.', 'error');
       return;
     }
+
+    const activeMem = mode === 'institution' ? getActiveMembership() : null;
+    const instId = activeMem ? activeMem.institution_id : null;
+    const visibility = instId ? 'institution_only' : 'public';
 
     state.stSaving = true;
     render();
 
     try {
-      const instId = state.stInstitutionId || null;
-      const visibility = instId ? state.stVisibility : 'public';
-      const payload = {
-        slug: slugify(state.stTitle),
-        title: state.stTitle.trim(),
-        area: state.stArea,
-        level: state.stLevel,
-        summary: state.stSummary.trim(),
-        author_id: user.id,
-        author_display_name: getProfile()?.full_name || user.email?.split('@')[0] || 'Educador EloLume',
-        institution_id: instId,
-        visibility,
-        status: targetStatus,
-        published_by: targetStatus === 'published' ? user.id : null,
-        published_at: targetStatus === 'published' ? new Date().toISOString() : null,
-      };
-
       const { data: trackRow, error: trackErr } = await supabase
         .from('edu_tracks')
-        .insert(payload)
+        .insert({
+          slug: slugify(state.stTitle),
+          title: state.stTitle.trim(),
+          area: state.stArea,
+          level: state.stLevel,
+          summary: state.stSummary.trim(),
+          author_id: user.id,
+          author_display_name: getProfile()?.full_name || user.email?.split('@')[0] || 'Educador EloLume',
+          institution_id: instId,
+          visibility,
+          status: targetStatus,
+          published_by: targetStatus === 'published' ? user.id : null,
+          published_at: targetStatus === 'published' ? new Date().toISOString() : null,
+        })
         .select('id')
         .single();
       if (trackErr) throw trackErr;
@@ -1260,16 +1468,16 @@ export function mount(stageElement, context = {}) {
       state.stDraftLessons = [];
       showToast(
         targetStatus === 'published'
-          ? 'Trilha publicada com sucesso!'
+          ? 'Trilha publicada na vitrine aberta!'
           : targetStatus === 'pending_institution_review'
-            ? 'Trilha enviada para a curadoria da instituição!'
-            : 'Rascunho salvo com sucesso!',
+            ? 'Trilha enviada para a Curadoria da Instituição!'
+            : 'Rascunho privado salvo!',
         'success'
       );
-      state.activeTab = 'vitrine';
+      if (mode === 'independent') state.openTab = 'vitrine';
       await loadCloudData();
     } catch (err) {
-      showToast(err?.message || 'Erro ao salvar trilha. Verifique se o SQL institucional foi rodado no Supabase.', 'error');
+      showToast(err?.message || 'Erro ao salvar trilha.', 'error');
     } finally {
       state.stSaving = false;
       render();
@@ -1279,10 +1487,30 @@ export function mount(stageElement, context = {}) {
   stageElement.addEventListener(
     'click',
     async (e) => {
-      const tabBtn = e.target.closest('[data-edu-tab]');
-      if (tabBtn) {
-        state.activeTab = tabBtn.getAttribute('data-edu-tab');
-        if (state.activeTab !== 'vitrine') state.openedTrackId = null;
+      const portalBtn = e.target.closest('[data-portal-mode]');
+      if (portalBtn) {
+        state.portalMode = portalBtn.getAttribute('data-portal-mode');
+        state.openedTrackId = null;
+        state.showJoinMoreForm = false;
+        render();
+        return;
+      }
+
+      const openTabBtn = e.target.closest('[data-open-tab]');
+      if (openTabBtn) {
+        state.openTab = openTabBtn.getAttribute('data-open-tab');
+        state.openedTrackId = null;
+        render();
+        return;
+      }
+
+      if (e.target.closest('#campus-add-another')) {
+        state.showJoinMoreForm = true;
+        render();
+        return;
+      }
+      if (e.target.closest('#campus-cancel-join')) {
+        state.showJoinMoreForm = false;
         render();
         return;
       }
@@ -1362,29 +1590,44 @@ export function mount(stageElement, context = {}) {
         state.stLBookId = '';
         state.stLPageNum = '';
         state.stLBookNote = '';
-        showToast('Aula adicionada à trilha!', 'success');
+        showToast('Aula adicionada!', 'success');
         render();
         return;
       }
 
       const delDraftBtn = e.target.closest('[data-st-del-lesson]');
       if (delDraftBtn) {
-        const idx = Number(delDraftBtn.getAttribute('data-st-del-lesson'));
-        state.stDraftLessons.splice(idx, 1);
+        state.stDraftLessons.splice(Number(delDraftBtn.getAttribute('data-st-del-lesson')), 1);
         render();
         return;
       }
 
-      if (e.target.closest('#st-publish-now')) {
-        await saveTrackToSupabase('published');
+      if (e.target.closest('#st-publish-indep')) {
+        await saveTrack({ mode: 'independent', targetStatus: 'published' });
         return;
       }
       if (e.target.closest('#st-submit-review')) {
-        await saveTrackToSupabase('pending_institution_review');
+        await saveTrack({ mode: 'institution', targetStatus: 'pending_institution_review' });
         return;
       }
-      if (e.target.closest('#st-save-draft')) {
-        await saveTrackToSupabase('draft');
+      const saveDraftBtn = e.target.closest('#st-save-draft');
+      if (saveDraftBtn) {
+        await saveTrack({
+          mode: saveDraftBtn.getAttribute('data-draft-mode') || 'independent',
+          targetStatus: 'draft',
+        });
+        return;
+      }
+
+      const resubmitBtn = e.target.closest('[data-prof-resubmit]');
+      if (resubmitBtn && supabase) {
+        const id = resubmitBtn.getAttribute('data-prof-resubmit');
+        const { error } = await supabase.from('edu_tracks').update({ status: 'pending_institution_review' }).eq('id', id);
+        if (error) showToast(error.message || 'Erro ao reenviar.', 'error');
+        else {
+          showToast('Enviada novamente para a Curadoria!', 'success');
+          await loadCloudData();
+        }
         return;
       }
 
@@ -1402,10 +1645,21 @@ export function mount(stageElement, context = {}) {
             published_at: new Date().toISOString(),
           })
           .eq('id', id);
-        if (error) {
-          showToast(error.message || 'Erro ao aprovar trilha.', 'error');
-        } else {
-          showToast('Trilha aprovada e publicada pela instituição!', 'success');
+        if (error) showToast(error.message || 'Erro ao publicar.', 'error');
+        else {
+          showToast('Disciplina publicada oficialmente pela instituição!', 'success');
+          await loadCloudData();
+        }
+        return;
+      }
+
+      const returnBtn = e.target.closest('[data-inst-return]');
+      if (returnBtn && supabase) {
+        const id = returnBtn.getAttribute('data-inst-return');
+        const { error } = await supabase.from('edu_tracks').update({ status: 'draft' }).eq('id', id);
+        if (error) showToast(error.message || 'Erro ao devolver.', 'error');
+        else {
+          showToast('Trilha devolvida para ajuste na Mesa do Professor.', 'info');
           await loadCloudData();
         }
         return;
@@ -1506,6 +1760,7 @@ export function mount(stageElement, context = {}) {
       if (id === 'st-l-page') state.stLPageNum = e.target.value;
       if (id === 'st-l-book-note') state.stLBookNote = e.target.value;
       if (id === 'edu-invite-code') state.inviteCode = e.target.value;
+      if (id === 'inst-inv-max') state.newInviteMaxUses = e.target.value;
       if (id === 'edu-fc-front') state.newFront = e.target.value;
       if (id === 'edu-fc-back') state.newBack = e.target.value;
       if (id === 'edu-pomo-goal') state.pomodoroGoal = e.target.value;
@@ -1516,17 +1771,16 @@ export function mount(stageElement, context = {}) {
 
   stageElement.addEventListener(
     'change',
-    (e) => {
+    async (e) => {
       const id = e.target.id;
-      if (id === 'st-institution') {
-        state.stInstitutionId = e.target.value;
-        state.stVisibility = state.stInstitutionId ? 'institution_only' : 'public';
-        render();
-      }
-      if (id === 'st-visibility') state.stVisibility = e.target.value;
       if (id === 'st-area') state.stArea = e.target.value;
       if (id === 'st-level') state.stLevel = e.target.value;
       if (id === 'st-l-book') state.stLBookId = e.target.value;
+      if (id === 'inst-inv-role') state.newInviteRole = e.target.value;
+      if (id === 'campus-switch-inst') {
+        state.activeInstitutionId = e.target.value;
+        await loadCloudData();
+      }
     },
     { signal }
   );
@@ -1548,13 +1802,44 @@ export function mount(stageElement, context = {}) {
             showToast(data?.error || 'Código inválido.', 'error');
           } else {
             state.inviteCode = '';
-            showToast(`Vínculo ativado em ${data.institution_name} (${roleLabel(data.role)})!`, 'success');
+            state.activeInstitutionId = data.institution_id;
+            state.showJoinMoreForm = false;
+            showToast(`Bem-vindo(a) ao Campus ${data.institution_name} (${roleLabel(data.role)})!`, 'success');
             await loadCloudData();
           }
         } catch (err) {
-          showToast(err?.message || 'Erro ao validar código de convite.', 'error');
+          showToast(err?.message || 'Erro ao validar código.', 'error');
         } finally {
           state.redeemingInvite = false;
+          render();
+        }
+        return;
+      }
+
+      if (e.target.id === 'inst-create-invite-form') {
+        e.preventDefault();
+        const activeMem = getActiveMembership();
+        const user = getUser();
+        if (!activeMem || !user || !supabase || state.creatingInvite) return;
+        state.creatingInvite = true;
+        render();
+        try {
+          const code = generateInviteCode(activeMem.institutions?.slug);
+          const maxUses = Math.max(1, Number(state.newInviteMaxUses) || 50);
+          const { error } = await supabase.from('institution_invites').insert({
+            institution_id: activeMem.institution_id,
+            code,
+            role: state.newInviteRole,
+            max_uses: maxUses,
+            created_by: user.id,
+          });
+          if (error) throw error;
+          showToast(`Código ${code} gerado com sucesso!`, 'success');
+          await loadCloudData();
+        } catch (err) {
+          showToast(err?.message || 'Erro ao gerar código.', 'error');
+        } finally {
+          state.creatingInvite = false;
           render();
         }
         return;
