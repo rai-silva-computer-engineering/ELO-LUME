@@ -194,10 +194,12 @@ function estimatePageMetrics(content, formatKey) {
   const fmt = getBookFormatMeta(formatKey);
   const raw = String(content || '');
   const words = countWords(raw);
+  const chars = raw.length;
   if (!raw.trim()) {
     return {
       fmt,
       words: 0,
+      chars,
       lines: 0,
       mediaCount: 0,
       pct: 0,
@@ -257,8 +259,8 @@ function estimatePageMetrics(content, formatKey) {
 
   const estLines = Math.round(lines);
   const pct = Math.round((estLines / fmt.targetLines) * 100);
-  const status = pct > 100 ? 'full' : pct >= 85 ? 'near' : 'ok';
-  return { fmt, words, lines: estLines, mediaCount, pct, status };
+  const status = estLines > fmt.targetLines ? 'full' : pct >= 85 ? 'near' : 'ok';
+  return { fmt, words, chars, lines: estLines, mediaCount, pct, status };
 }
 
 function renderPageMeterInnerHtml(content, formatKey) {
@@ -266,9 +268,9 @@ function renderPageMeterInnerHtml(content, formatKey) {
   const tone =
     m.status === 'full'
       ? {
-          wrap: 'bg-rose-50 border-rose-200 text-rose-800',
+          wrap: 'bg-rose-50 border-rose-300 text-rose-800',
           bar: 'bg-rose-500',
-          tip: 'Página cheia — abra nova página',
+          tip: 'Limite excedido — reduza para salvar',
         }
       : m.status === 'near'
       ? {
@@ -287,6 +289,8 @@ function renderPageMeterInnerHtml(content, formatKey) {
       <span class="font-bold whitespace-nowrap">${m.lines}/${m.fmt.targetLines} linhas</span>
       <span class="opacity-60">•</span>
       <span class="whitespace-nowrap">${formatPtNumber(m.words)}/${m.fmt.targetWords} pal.</span>
+      <span class="opacity-60">•</span>
+      <span class="whitespace-nowrap">${formatPtNumber(m.chars || 0)} carac.</span>
       ${m.mediaCount ? `<span class="opacity-60">•</span><span class="whitespace-nowrap">${m.mediaCount} mídia</span>` : ''}
       <span class="hidden md:inline-block w-14 h-1.5 rounded-full bg-black/10 overflow-hidden">
         <span class="block h-full ${tone.bar} transition-all" style="width:${barW}%"></span>
@@ -1249,6 +1253,15 @@ export async function mount(stageElement, { store, services } = {}) {
 
   async function saveCurrentPageIfNeeded(silent = false) {
     if (!state.activePageId || !state.isDirty) return true;
+    const metrics = estimatePageMetrics(state.editorContent, state.activeBook?.book_format);
+    if (metrics.lines > metrics.fmt.targetLines) {
+      showToast(
+        `Página acima do limite (${metrics.lines}/${metrics.fmt.targetLines} linhas). Retire o excesso para salvar — o que passou não foi salvo.`,
+        'error'
+      );
+      updateSaveIndicator();
+      return false;
+    }
     state.saving = true;
     updateSaveIndicator();
     try {
@@ -1277,8 +1290,14 @@ export async function mount(stageElement, { store, services } = {}) {
     const nextBtn = stageElement.querySelector('#btn-next-or-create-page');
     const wordCounter = stageElement.querySelector('#editor-word-count');
 
+    const liveMetrics = estimatePageMetrics(state.editorContent, state.activeBook?.book_format);
+    const isOverLimit = liveMetrics.lines > liveMetrics.fmt.targetLines;
+
     if (badge) {
-      if (state.saving) {
+      if (isOverLimit) {
+        badge.textContent = `Limite excedido (${liveMetrics.lines}/${liveMetrics.fmt.targetLines}) — não salvo`;
+        badge.className = 'text-xs font-semibold text-rose-600 whitespace-nowrap';
+      } else if (state.saving) {
         badge.textContent = 'Salvando...';
         badge.className = 'text-xs font-medium text-amber-700 whitespace-nowrap';
       } else if (state.isDirty) {
@@ -3087,7 +3106,7 @@ export async function mount(stageElement, { store, services } = {}) {
       const missingIntroCard = !intro
         ? `<article class="rounded-2xl bg-white border border-dashed border-slate-300 p-4 flex flex-col justify-between gap-4 hover:border-amber-400 transition">
              <div class="space-y-1.5">
-               <span class="inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Opcional</span>
+               <span class="inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Abertura</span>
                <h4 class="text-[15px] font-bold text-slate-800">Introdução</h4>
                <p class="text-xs text-slate-500">Ainda não criada.</p>
              </div>
@@ -6048,6 +6067,21 @@ export async function mount(stageElement, { store, services } = {}) {
             if (!fmtErr) {
               created = { ...created, book_format: chosenFormat };
             }
+            try {
+              const introChap = await db.createChapter({
+                bookId: created.id,
+                title: 'Introdução',
+                chapterNumber: 0,
+                sectionType: 'introduction',
+              });
+              if (introChap?.id) {
+                await db.createPage({
+                  chapterId: introChap.id,
+                  pageNumber: 1,
+                  content: '',
+                });
+              }
+            } catch (_) {}
           }
 
           if (isPdf && pdfFile) {
