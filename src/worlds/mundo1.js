@@ -1196,6 +1196,8 @@ export async function mount(stageElement, { store, services } = {}) {
         state.isDirty = false;
         state.structure = await db.listBookStructure(firstBook.id);
         pushEditorialHistory(true);
+      } else if (state.tab === 'estudio' && !state.activeBook && state.myBooks.length === 0) {
+        pushEditorialHistory(true);
       }
     } catch (err) {
       showToast(err.message || 'Erro ao carregar seus livros.', 'error');
@@ -3264,31 +3266,6 @@ export async function mount(stageElement, { store, services } = {}) {
                 </div>
               </div>
 
-              ${
-                !isPdf
-                  ? (() => {
-                      const activeFmt = getBookFormatMeta(book.book_format);
-                      return `
-                        <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-slate-50 border border-slate-200/90 px-3.5 py-2.5">
-                          <div class="flex flex-wrap items-center gap-2 min-w-0">
-                            <label for="studio-quick-book-format" class="text-xs font-semibold text-slate-700 whitespace-nowrap">Formato do livro:</label>
-                            <select
-                              id="studio-quick-book-format"
-                              class="bg-white border border-slate-200 hover:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-amber-500 transition"
-                            >
-                              ${BOOK_FORMATS.map(
-                                (fmt) =>
-                                  `<option value="${escapeHtml(fmt.key)}" ${activeFmt.key === fmt.key ? 'selected' : ''}>${escapeHtml(fmt.label)} — ${escapeHtml(fmt.size)} (${escapeHtml(fmt.linesRange)})</option>`
-                              ).join('')}
-                            </select>
-                          </div>
-                          <span class="text-[11px] text-slate-500">Régua do editor: <strong class="text-amber-800">máx. ${activeFmt.targetLines} linhas/pág</strong></span>
-                        </div>
-                      `;
-                    })()
-                  : ''
-              }
-
               <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <div class="flex flex-wrap items-center gap-2.5">
                   ${isPdf ? '' : primaryCta}
@@ -4570,8 +4547,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
   function renderActiveStudioBook() {
     const isEditor = state.studioView === 'editor';
-    const urlParams = new URLSearchParams(window.location.search);
-    const isHydratingUrlBook = Boolean(!state.activeBook && (state.loading || isRestoringHistory || urlParams.get('book')));
+    const isHydratingUrlBook = Boolean(!state.activeBook && (state.loading || isRestoringHistory));
     let bodyPanel = '';
     if (isHydratingUrlBook) {
       bodyPanel = `<div class="flex flex-col items-center justify-center py-24 gap-3 text-slate-500">
@@ -5310,7 +5286,11 @@ export async function mount(stageElement, { store, services } = {}) {
           await db.deleteBook(book.id);
           if (state.activeBook?.id === book.id) {
             state.activeBook = null;
+            state.activeChapterId = null;
+            state.activePageId = null;
+            state.studioView = 'overview';
             state.structure = { chapters: [], pages: [], references: [] };
+            pushEditorialHistory(true);
           }
           showToast('Obra excluída com sucesso.', 'success');
           await loadMyBooks(true);
@@ -5810,26 +5790,6 @@ export async function mount(stageElement, { store, services } = {}) {
       const draftField = e.target?.dataset?.draftField;
       if (draftField && state.createDraft) {
         state.createDraft[draftField] = e.target.type === 'checkbox' ? Boolean(e.target.checked) : e.target.value;
-        return;
-      }
-      if (e.target.id === 'studio-quick-book-format' && state.activeBook) {
-        const nextFormat = e.target.value;
-        const fmtMeta = getBookFormatMeta(nextFormat);
-        try {
-          const { error: fmtErr } = await supabase
-            .from('books')
-            .update({ book_format: fmtMeta.key })
-            .eq('id', state.activeBook.id);
-          if (fmtErr) throw fmtErr;
-          state.activeBook = { ...state.activeBook, book_format: fmtMeta.key };
-          state.myBooks = state.myBooks.map((b) =>
-            b.id === state.activeBook.id ? { ...b, book_format: fmtMeta.key } : b
-          );
-          showToast(`Formato alterado para ${fmtMeta.label} (máx. ${fmtMeta.targetLines} linhas/pág)!`, 'success');
-          render();
-        } catch (err) {
-          showToast(err.message || 'Erro ao alterar o formato do livro.', 'error');
-        }
         return;
       }
       if (e.target.id === 'bib-category') {
