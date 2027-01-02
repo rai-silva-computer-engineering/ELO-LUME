@@ -190,6 +190,32 @@ function getBookFormatMeta(formatKey) {
   return BOOK_FORMATS.find((f) => f.key === formatKey) || BOOK_FORMATS[1];
 }
 
+function getBookSheetLayout(formatKey) {
+  const fmt = getBookFormatMeta(formatKey);
+  if (fmt.key === 'bolso_12x18') {
+    return {
+      fmt,
+      sheetMaxW: '430px',
+      minH: '640px',
+      padClass: 'px-7 sm:px-9 py-8',
+    };
+  }
+  if (fmt.key === 'tecnico_a4') {
+    return {
+      fmt,
+      sheetMaxW: '760px',
+      minH: '1040px',
+      padClass: 'px-8 sm:px-14 py-10',
+    };
+  }
+  return {
+    fmt,
+    sheetMaxW: '540px',
+    minH: '790px',
+    padClass: 'px-8 sm:px-11 py-9',
+  };
+}
+
 function estimatePageMetrics(content, formatKey) {
   const fmt = getBookFormatMeta(formatKey);
   const raw = String(content || '');
@@ -3500,26 +3526,45 @@ export async function mount(stageElement, { store, services } = {}) {
           </div>
         </div>
 
-        <div class="${state.editorMode === 'split' ? 'grid grid-cols-1 lg:grid-cols-2 gap-4' : 'block'} flex-1">
-          ${
-            state.editorMode !== 'preview'
-              ? `<textarea
-                   id="page-editor-textarea"
-                   rows="15"
-                   placeholder="Escreva aqui o conteúdo desta página... Aceita Markdown, fórmulas ($E=mc^2$ ou $$...$$) e diagramas (\`\`\`mermaid)."
-                   class="w-full h-full min-h-[calc(100vh-300px)] bg-white border border-slate-200 rounded-2xl p-4 text-[14.5px] font-mono leading-relaxed text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 resize-y"
-                 >${escapeHtml(state.editorContent)}</textarea>`
-              : ''
-          }
-          ${
-            state.editorMode !== 'write'
-              ? `<div
-                   id="page-editor-live-preview"
-                   class="w-full min-h-[calc(100vh-300px)] max-h-[calc(100vh-280px)] overflow-y-auto bg-[#FFFDF9] border border-amber-200/80 rounded-2xl p-5 elolume-rich-prose"
-                 >${renderEditorialHtml(state.editorContent)}</div>`
-              : ''
-          }
-        </div>
+        ${(() => {
+          const sheet = getBookSheetLayout(state.activeBook?.book_format);
+          return `
+            <div class="${state.editorMode === 'split' ? 'grid grid-cols-1 lg:grid-cols-2 gap-4' : 'block'} flex-1 rounded-2xl bg-[#ECE9E2] p-4 sm:p-6 overflow-y-auto">
+              ${
+                state.editorMode !== 'preview'
+                  ? `<div class="mx-auto w-full flex flex-col" style="max-width:${sheet.sheetMaxW};">
+                       <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-center mb-2">
+                         Folha ${escapeHtml(sheet.fmt.label)} · ${escapeHtml(sheet.fmt.size)} · máx. ${sheet.fmt.targetLines} linhas
+                       </div>
+                       <div class="w-full bg-[#FFFEFA] border border-[#DDD6C5] rounded-[4px] shadow-[0_10px_28px_rgba(15,23,42,0.09)] ${sheet.padClass} flex flex-col" style="min-height:${sheet.minH};">
+                         <textarea
+                           id="page-editor-textarea"
+                           rows="24"
+                           placeholder="Escreva aqui o conteúdo desta página... Aceita Markdown, fórmulas ($E=mc^2$ ou $$...$$) e diagramas (\`\`\`mermaid)."
+                           class="w-full flex-1 bg-transparent border-0 text-[14.5px] font-serif leading-[1.6] text-slate-800 placeholder-slate-400 focus:outline-none resize-none"
+                           style="min-height:calc(${sheet.minH} - 96px);"
+                         >${escapeHtml(state.editorContent)}</textarea>
+                       </div>
+                     </div>`
+                  : ''
+              }
+              ${
+                state.editorMode !== 'write'
+                  ? `<div class="mx-auto w-full flex flex-col" style="max-width:${sheet.sheetMaxW};">
+                       <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-center mb-2">
+                         Pré-visualização · ${escapeHtml(sheet.fmt.label)} (${escapeHtml(sheet.fmt.size)})
+                       </div>
+                       <div
+                         id="page-editor-live-preview"
+                         class="w-full bg-[#FFFEFA] border border-[#DDD6C5] rounded-[4px] shadow-[0_10px_28px_rgba(15,23,42,0.09)] ${sheet.padClass} elolume-rich-prose font-serif text-[14.5px] leading-[1.6] text-slate-800"
+                         style="min-height:${sheet.minH};"
+                       >${renderEditorialHtml(state.editorContent)}</div>
+                     </div>`
+                  : ''
+              }
+            </div>
+          `;
+        })()}
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
           <div class="flex items-center gap-2">
@@ -4029,56 +4074,83 @@ export async function mount(stageElement, { store, services } = {}) {
           </div>
         </div>
 
-        <!-- ÁREA DIVIDIDA 50% / 50% (largura total, rolagem independente) -->
-        <div id="editor-split-container" class="flex-1 min-h-0 flex w-full overflow-hidden bg-white">
-          ${
-            state.editorMode !== 'preview'
-              ? `<div
-                   id="editor-pane-left"
-                   style="${state.editorMode === 'split' ? `width:${splitPct}%;` : 'width:100%;'}"
-                   class="h-full min-h-0 min-w-0 flex flex-col bg-[#FCFCFB]"
-                 >
-                   <input id="input-editor-image-upload" type="file" accept="image/*" class="hidden" />
-                   <textarea
-                     id="page-editor-textarea"
-                     placeholder="Escreva aqui o texto desta página... (aceita Markdown, fórmulas $E=mc^2$ ou $$...$$ e diagramas)"
-                     class="w-full h-full flex-1 resize-none border-0 bg-[#FCFCFB] px-7 sm:px-10 py-7 text-[15.5px] font-sans leading-[1.75] text-slate-800 placeholder-slate-400 focus:outline-none overflow-y-auto"
-                   >${escapeHtml(state.editorContent)}</textarea>
-                 </div>`
-              : ''
-          }
+        <!-- ÁREA DIVIDIDA COM FOLHA FÍSICA CENTRALIZADA -->
+        ${(() => {
+          const sheet = getBookSheetLayout(state.activeBook?.book_format);
+          return `
+            <div id="editor-split-container" class="flex-1 min-h-0 flex w-full overflow-hidden bg-[#ECE9E2]">
+              ${
+                state.editorMode !== 'preview'
+                  ? `<div
+                       id="editor-pane-left"
+                       style="${state.editorMode === 'split' ? `width:${splitPct}%;` : 'width:100%;'}"
+                       class="h-full min-h-0 min-w-0 overflow-y-auto bg-[#ECE9E2] px-4 sm:px-6 py-6 flex flex-col items-center"
+                     >
+                       <input id="input-editor-image-upload" type="file" accept="image/*" class="hidden" />
+                       <div class="w-full flex flex-col items-center" style="max-width:${sheet.sheetMaxW};">
+                         <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2 select-none">
+                           Folha ${escapeHtml(sheet.fmt.label)} · ${escapeHtml(sheet.fmt.size)} · máx. ${sheet.fmt.targetLines} linhas
+                         </div>
+                         <div
+                           class="w-full bg-[#FFFEFA] border border-[#DDD6C5] rounded-[4px] shadow-[0_10px_28px_rgba(15,23,42,0.09)] ${sheet.padClass} flex flex-col"
+                           style="min-height:${sheet.minH};"
+                         >
+                           <textarea
+                             id="page-editor-textarea"
+                             placeholder="Escreva aqui o texto desta página... (aceita Markdown, fórmulas $E=mc^2$ ou $$...$$ e diagramas)"
+                             class="w-full flex-1 resize-none border-0 bg-transparent text-[14.5px] font-serif leading-[1.6] text-slate-800 placeholder-slate-400 focus:outline-none"
+                             style="min-height:calc(${sheet.minH} - 96px);"
+                           >${escapeHtml(state.editorContent)}</textarea>
+                           <div class="pt-6 mt-auto border-t border-[#F1ECE0] text-center text-xs font-serif text-slate-400 select-none">
+                             ${globalPageNumber}
+                           </div>
+                         </div>
+                       </div>
+                     </div>`
+                  : ''
+              }
 
-          ${
-            state.editorMode === 'split'
-              ? `<div
-                   id="editor-split-divider"
-                   title="Arraste para redimensionar"
-                   class="w-1.5 shrink-0 bg-slate-200/80 hover:bg-amber-400 active:bg-amber-500 cursor-col-resize relative transition-colors select-none"
-                 ></div>`
-              : ''
-          }
+              ${
+                state.editorMode === 'split'
+                  ? `<div
+                       id="editor-split-divider"
+                       title="Arraste para redimensionar"
+                       class="w-1.5 shrink-0 bg-[#DCD6C8] hover:bg-amber-400 active:bg-amber-500 cursor-col-resize relative transition-colors select-none"
+                     ></div>`
+                  : ''
+              }
 
-          ${
-            state.editorMode !== 'write'
-              ? `<div
-                   id="editor-pane-right"
-                   style="${state.editorMode === 'split' ? `width:${100 - splitPct}%;` : 'width:100%;'}"
-                   class="h-full min-h-0 min-w-0 overflow-y-auto bg-white flex flex-col"
-                 >
-                   <div class="w-full flex-1 flex flex-col px-7 sm:px-12 pt-2.5 pb-8">
-                     ${previewHeaderHtml}
-                     <div
-                       id="page-editor-live-preview"
-                       class="flex-1 elolume-rich-prose font-serif text-[15.5px] leading-[1.8] text-slate-800"
-                     >${renderEditorialHtml(state.editorContent)}</div>
-                     <div class="pt-8 mt-auto text-center text-xs text-slate-400 select-none">
-                       ${globalPageNumber}
-                     </div>
-                   </div>
-                 </div>`
-              : ''
-          }
-        </div>
+              ${
+                state.editorMode !== 'write'
+                  ? `<div
+                       id="editor-pane-right"
+                       style="${state.editorMode === 'split' ? `width:${100 - splitPct}%;` : 'width:100%;'}"
+                       class="h-full min-h-0 min-w-0 overflow-y-auto bg-[#ECE9E2] px-4 sm:px-6 py-6 flex flex-col items-center"
+                     >
+                       <div class="w-full flex flex-col items-center" style="max-width:${sheet.sheetMaxW};">
+                         <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2 select-none">
+                           Pré-visualização · ${escapeHtml(sheet.fmt.label)} (${escapeHtml(sheet.fmt.size)})
+                         </div>
+                         <div
+                           class="w-full bg-[#FFFEFA] border border-[#DDD6C5] rounded-[4px] shadow-[0_10px_28px_rgba(15,23,42,0.09)] ${sheet.padClass} flex flex-col"
+                           style="min-height:${sheet.minH};"
+                         >
+                           ${previewHeaderHtml}
+                           <div
+                             id="page-editor-live-preview"
+                             class="flex-1 elolume-rich-prose font-serif text-[14.5px] leading-[1.6] text-slate-800"
+                           >${renderEditorialHtml(state.editorContent)}</div>
+                           <div class="pt-6 mt-auto border-t border-[#F1ECE0] text-center text-xs font-serif text-slate-400 select-none">
+                             ${globalPageNumber}
+                           </div>
+                         </div>
+                       </div>
+                     </div>`
+                  : ''
+              }
+            </div>
+          `;
+        })()}
 
         <!-- BARRA 3: Rodapé fixo sempre visível (~44px) -->
         <footer class="h-11 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-3 border-t border-[#FDE68A] bg-[#FFFDF7] relative z-30">
