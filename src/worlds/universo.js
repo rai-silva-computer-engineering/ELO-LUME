@@ -445,7 +445,7 @@ export function mount(stageElement, context = {}) {
             <!-- Terra + Livro + Órbitas dos Mundos (maior, encaixada na base direita) -->
             <div
               class="hidden md:block absolute z-20 pointer-events-none"
-              style="left: 84.5%; bottom: 0%; width: 18.5%; transform: translateX(-50%);"
+              style="left: 85.2%; bottom: -5.8%; width: 18.5%; transform: translateX(-50%);"
             >
               <img
                 src="${VISUAL_ASSETS.heroGlobeBook}"
