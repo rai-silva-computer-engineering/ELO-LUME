@@ -1,4 +1,5 @@
 import { marked } from 'marked';
+import { elolumeConfirm } from '../components/dialogModal.js';
 import DOMPurify from 'dompurify';
 import { navigate } from '../core/router.js';
 import { escapeText } from '../core/sanitize.js';
@@ -2326,7 +2327,7 @@ export async function mount(stage, context = {}) {
       if (delProjBtn) {
         const id = delProjBtn.getAttribute('data-tech-delete-project');
         state.openCardMenuId = null;
-        if (!window.confirm('Excluir este projeto do Mundo Tecnologia?')) {
+        if (!(await elolumeConfirm('Excluir este projeto do Mundo Tecnologia?', { title: 'Excluir projeto', confirmLabel: 'Excluir', danger: true }))) {
           render();
           return;
         }
@@ -2365,7 +2366,7 @@ export async function mount(stage, context = {}) {
       const delSubBtn = e.target.closest('[data-submission-delete]');
       if (delSubBtn) {
         const subId = delSubBtn.getAttribute('data-submission-delete');
-        if (!window.confirm('Excluir esta solução enviada?')) return;
+        if (!(await elolumeConfirm('Excluir esta solução enviada?', { title: 'Excluir solução', confirmLabel: 'Excluir', danger: true }))) return;
         try {
           await db.deleteTechChallengeSubmission(subId);
           state.submissions = state.submissions.filter((s) => s.id !== subId);
@@ -2381,7 +2382,7 @@ export async function mount(stage, context = {}) {
       const delChBtn = e.target.closest('[data-challenge-delete]');
       if (delChBtn) {
         const id = delChBtn.getAttribute('data-challenge-delete');
-        if (!window.confirm('Excluir este desafio real?')) return;
+        if (!(await elolumeConfirm('Excluir este desafio real?', { title: 'Excluir desafio', confirmLabel: 'Excluir', danger: true }))) return;
         try {
           await db.deleteTechChallenge(id);
           state.challenges = state.challenges.filter((c) => c.id !== id);
