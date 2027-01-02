@@ -257,6 +257,7 @@ export async function mount(stageElement, { store, services } = {}) {
     filterCategory: 'Todas',
     searchQuery: '',
     readerMode: null, // null | { book, structure, flatPages, currentIndex, fromStudio, pdfPage, pdfFullscreen, bookmarks }
+    lessonReturn: null, // null | { returnTo, returnLabel }
     myBooks: [],
     showCreateForm: false,
     createSourceType: 'studio', // 'studio' | 'pdf'
@@ -348,6 +349,10 @@ export async function mount(stageElement, { store, services } = {}) {
       params.set('book', state.readerMode.book.id);
       params.set('view', 'reader');
       if (state.readerMode.fromStudio) params.set('from', 'studio');
+      if (state.lessonReturn?.returnTo) {
+        params.set('returnTo', state.lessonReturn.returnTo);
+        if (state.lessonReturn.returnLabel) params.set('returnLabel', state.lessonReturn.returnLabel);
+      }
     } else if (state.tab === 'estudio') {
       params.set('tab', 'estudio');
       if (state.activeBook) {
@@ -393,6 +398,11 @@ export async function mount(stageElement, { store, services } = {}) {
       const chId = params.get('ch');
       const pgId = params.get('pg');
       const fromStudio = params.get('from') === 'studio';
+      const rawReturnTo = params.get('returnTo') || '';
+      const safeReturnTo = rawReturnTo.startsWith('/') && !rawReturnTo.startsWith('//') ? rawReturnTo : '';
+      const returnLabel = (params.get('returnLabel') || '').trim();
+      const targetPage = Math.max(0, parseInt(params.get('page') || '0', 10) || 0);
+      state.lessonReturn = safeReturnTo ? { returnTo: safeReturnTo, returnLabel: returnLabel || 'Aula anterior' } : null;
 
       state.showTermsModal = false;
       state.showAuthorActivationModal = false;
@@ -413,7 +423,7 @@ export async function mount(stageElement, { store, services } = {}) {
         }
         if (book) {
           if (fromStudio) state.activeBook = book;
-          await openReader(book, fromStudio, true);
+          await openReader(book, fromStudio, true, targetPage);
           return;
         }
       }
@@ -999,7 +1009,7 @@ export async function mount(stageElement, { store, services } = {}) {
     return list;
   }
 
-  async function openReader(book, fromStudio = false, skipPush = false) {
+  async function openReader(book, fromStudio = false, skipPush = false, initialPage = 0) {
     if (!state.user) {
       showToast('Crie sua conta gratuita ou entre na EloLume para ler as obras da Biblioteca Viva.', 'info');
       openAuthModal('signup');
@@ -1022,13 +1032,18 @@ export async function mount(stageElement, { store, services } = {}) {
           bookmarks = [];
         }
       }
+      const resolvedIndex =
+        initialPage > 0 && flatPages.length > 0
+          ? Math.min(flatPages.length - 1, initialPage - 1)
+          : -1;
+      const resolvedPdfPage = initialPage > 0 ? initialPage : (bookmarks[0]?.page_number || 1);
       state.readerMode = {
         book,
         structure,
         flatPages,
-        currentIndex: -1,
+        currentIndex: resolvedIndex,
         fromStudio,
-        pdfPage: bookmarks[0]?.page_number || 1,
+        pdfPage: resolvedPdfPage,
         pdfFullscreen: false,
         bookmarks,
       };
@@ -1229,6 +1244,21 @@ export async function mount(stageElement, { store, services } = {}) {
      LEITOR DE PDF INTEGRADO
      =========================== */
 
+  function renderLessonReturnBanner() {
+    if (!state.lessonReturn?.returnTo) return '';
+    return `
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950">
+        <div class="text-xs sm:text-sm">
+          <span class="font-bold text-emerald-800">Leitura vinculada à aula:</span>
+          <span class="ml-1 font-medium">${escapeHtml(state.lessonReturn.returnLabel || 'Aula no Mundo Educação')}</span>
+        </div>
+        <button data-action="return-to-lesson" class="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition cursor-pointer">
+          ← Voltar para a aula
+        </button>
+      </div>
+    `;
+  }
+
   function renderPdfReaderView() {
     const { book, structure, fromStudio, pdfPage, pdfFullscreen, bookmarks } = state.readerMode;
     const authorName = getAuthorDisplayName(book);
@@ -1239,6 +1269,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
     return `
       <div class="${pdfFullscreen ? 'fixed inset-0 z-50 bg-slate-50 p-4 overflow-y-auto' : 'rounded-2xl bg-white border border-slate-200 p-5 md:p-6'} space-y-5">
+        ${renderLessonReturnBanner()}
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
           <div class="flex flex-wrap items-center gap-3">
             <button data-action="close-reader" class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium transition">
@@ -1513,6 +1544,7 @@ export async function mount(stageElement, { store, services } = {}) {
 
     return `
       <div class="rounded-2xl bg-white border border-slate-200 p-5 md:p-7 space-y-6">
+        ${renderLessonReturnBanner()}
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
           <div class="flex items-center gap-3">
             <button data-action="close-reader" class="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium transition">
@@ -4288,8 +4320,16 @@ export async function mount(stageElement, { store, services } = {}) {
         return;
       }
 
+      if (action === 'return-to-lesson' && state.lessonReturn?.returnTo) {
+        const dest = state.lessonReturn.returnTo;
+        state.lessonReturn = null;
+        navigate(dest);
+        return;
+      }
+
       if (action === 'close-reader') {
         state.readerMode = null;
+        state.lessonReturn = null;
         pushEditorialHistory();
         render();
         return;
