@@ -432,6 +432,10 @@ export function mount(stageElement, context = {}) {
     );
   }
 
+  function getCurriculumTerm(mem) {
+    return mem?.institutions?.curriculum_term || 'Disciplina';
+  }
+
   function getPublicTracks() {
     const publishedPublic = state.dbTracks.filter((t) => t.status === 'published' && t.visibility === 'public');
     return [...publishedPublic, ...OFFICIAL_TRACKS];
@@ -469,7 +473,7 @@ export function mount(stageElement, context = {}) {
         supabase
           .from('edu_tracks')
           .select(
-            'id, slug, title, area, level, summary, author_id, author_display_name, is_official_elolume, is_verified_educator, institution_id, visibility, status, published_at, institutions(id, name, slug, institution_type), edu_lessons(id, position, prerequisite_lesson_id, title, summary, body_markdown, video_url, feynman_prompt, linked_book_id, linked_book_title, linked_chapter_id, linked_page_number, linked_book_note)'
+            'id, slug, title, area, level, summary, author_id, author_display_name, is_official_elolume, is_verified_educator, institution_id, visibility, status, published_at, institutions(id, name, slug, institution_type, curriculum_term), edu_lessons(id, position, prerequisite_lesson_id, title, summary, body_markdown, video_url, feynman_prompt, linked_book_id, linked_book_title, linked_chapter_id, linked_page_number, linked_book_note)'
           )
           .order('created_at', { ascending: false })
           .limit(80),
@@ -539,7 +543,7 @@ export function mount(stageElement, context = {}) {
             .order('created_at', { ascending: false }),
           supabase
             .from('institution_members')
-            .select('id, institution_id, role, status, verification_method, institutions(id, name, slug, institution_type)')
+            .select('id, institution_id, role, status, verification_method, institutions(id, name, slug, institution_type, curriculum_term)')
             .eq('user_id', user.id)
             .eq('status', 'active'),
         ]);
@@ -792,14 +796,15 @@ export function mount(stageElement, context = {}) {
     `;
   }
 
-  function renderStudioBuilder({ mode, institutionName }) {
+  function renderStudioBuilder({ mode, institutionName, curriculumTerm = 'Disciplina' }) {
     const isInstitutional = mode === 'institution';
+    const term = curriculumTerm || 'Disciplina';
     return `
       <div class="edu3-two-col">
         <div class="edu3-panel">
           <span class="edu3-tag">${isInstitutional ? `Mesa do Professor · ${escapeText(institutionName)}` : 'Estúdio Independente'}</span>
           <h2 style="margin:8px 0 12px; font-size:18.5px;">
-            ${isInstitutional ? 'Preparar disciplina / trilha para curadoria' : 'Publicar trilha como Educador Independente'}
+            ${isInstitutional ? `Preparar ${escapeText(term)} para curadoria` : 'Publicar trilha como Educador Independente'}
           </h2>
           ${
             isInstitutional
@@ -808,13 +813,13 @@ export function mount(stageElement, context = {}) {
           }
 
           <div class="edu3-field">
-            <label>Título da Trilha / Disciplina</label>
-            <input id="st-title" value="${escapeText(state.stTitle)}" placeholder="Ex.: Resistência dos Materiais I" />
+            <label>${isInstitutional ? `Qual é a sua ${escapeText(term)}?` : 'Título da Trilha'}</label>
+            <input id="st-title" value="${escapeText(state.stTitle)}" placeholder="${isInstitutional ? `Ex.: Nome oficial da ${escapeText(term)}` : 'Ex.: Resistência dos Materiais pela Raiz'}" />
           </div>
 
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
             <div class="edu3-field">
-              <label>Área</label>
+              <label>${isInstitutional ? 'Área / Curso vinculado' : 'Área'}</label>
               <select id="st-area">
                 ${AREAS.filter((a) => a !== 'Todas')
                   .map((a) => `<option value="${escapeText(a)}" ${state.stArea === a ? 'selected' : ''}>${escapeText(a)}</option>`)
@@ -1083,9 +1088,15 @@ export function mount(stageElement, context = {}) {
         : renderStudioBuilder({ mode: 'independent', institutionName: null });
     }
 
+    const activeMem = getActiveMembership();
     return `
       <section class="edu3-banner">
-        <span class="edu3-badge"><span class="edu3-dot"></span> Mundo Educação · Universo Aberto</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span class="edu3-badge"><span class="edu3-dot"></span> Mundo Educação · Universo Aberto</span>
+          <button class="edu3-btn edu3-btn-inst" data-portal-mode="campus">
+            ${activeMem ? `Entrar no Campus · ${escapeText(activeMem.institutions?.name || 'Minha Instituição')} →` : 'Entrar na Minha Instituição →'}
+          </button>
+        </div>
         <h1>Aprender pela raiz, em um ecossistema de verdade.</h1>
         <p>Trilhas da EloLume, de educadores independentes e cursos abertos de instituições parceiras — com vídeo, Teste Feynman pela LumeAI e livros abertos direto na Biblioteca Viva.</p>
       </section>
@@ -1124,7 +1135,10 @@ export function mount(stageElement, context = {}) {
     }
 
     return `
-      <div class="edu3-panel" style="max-width:580px; margin:16px auto; padding:26px;">
+      <div style="max-width:580px; margin:0 auto 10px;">
+        <button class="edu3-btn edu3-btn-outline" data-portal-mode="open">← Voltar ao Mundo Educação aberto</button>
+      </div>
+      <div class="edu3-panel" style="max-width:580px; margin:0 auto; padding:26px;">
         <span class="edu3-badge edu3-badge-inst"><span class="edu3-dot edu3-dot-inst"></span> Autenticação de Campus</span>
         <h2 style="margin:10px 0 6px; font-size:20px;">Entrar na sua Escola ou Universidade</h2>
         <p style="font-size:13.5px; color:#475569; margin:0 0 16px;">
@@ -1143,11 +1157,12 @@ export function mount(stageElement, context = {}) {
   function renderCampusStudentView(mem) {
     const instId = mem.institution_id;
     const instName = mem.institutions?.name || 'Minha Instituição';
+    const term = getCurriculumTerm(mem);
     const instTracks = getInstitutionPublishedTracks(instId);
 
     return `
       <div style="margin-bottom:12px;">
-        <h2 style="margin:0 0 4px; font-size:18px;">Disciplinas e Trilhas · ${escapeText(instName)}</h2>
+        <h2 style="margin:0 0 4px; font-size:18px;">${escapeText(term)}s · ${escapeText(instName)}</h2>
         <p style="margin:0; font-size:13px; color:#475569;">Conteúdo oficial disponibilizado pela sua instituição. Livros indicados abrem direto na Biblioteca Viva sem novo login.</p>
       </div>
       <div class="edu3-grid">
@@ -1186,7 +1201,7 @@ export function mount(stageElement, context = {}) {
     const mySubmissions = state.dbTracks.filter((t) => t.institutionId === instId && t.authorId === user?.id);
 
     return `
-      ${renderStudioBuilder({ mode: 'institution', institutionName: instName })}
+      ${renderStudioBuilder({ mode: 'institution', institutionName: instName, curriculumTerm: getCurriculumTerm(mem) })}
 
       <div class="edu3-panel" style="margin-top:16px;">
         <h3 style="margin:0 0 8px; font-size:16.5px;">Meus envios para ${escapeText(instName)} (${mySubmissions.length})</h3>
@@ -1276,6 +1291,24 @@ export function mount(stageElement, context = {}) {
         </div>
 
         <div class="edu3-panel">
+          ${
+            mem.role === 'institution_admin'
+              ? `
+            <div style="margin-bottom:16px; padding-bottom:14px; border-bottom:1px solid #e2e8f0;">
+              <span class="edu3-tag">Padrão da Instituição</span>
+              <h2 style="margin:8px 0 6px; font-size:16.5px;">Como sua instituição chama as matérias?</h2>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <select id="inst-curriculum-term" style="flex:1; min-width:190px; border:1px solid #cfd8e5; border-radius:9px; padding:8px 10px; font-size:13px;">
+                  ${['Unidade Curricular (UC)', 'Disciplina', 'Matéria', 'Módulo']
+                    .map((opt) => `<option value="${opt}" ${getCurriculumTerm(mem) === opt ? 'selected' : ''}>${opt}</option>`)
+                    .join('')}
+                </select>
+                <button type="button" class="edu3-btn edu3-btn-inst" id="inst-save-term" style="padding:8px 12px; font-size:12.5px;">Salvar padrão</button>
+              </div>
+            </div>
+          `
+              : ''
+          }
           <span class="edu3-tag">Autenticação &amp; Convites</span>
           <h2 style="margin:8px 0 6px; font-size:18px;">Gerar Código de Acesso do Campus</h2>
           <p style="margin:0 0 12px; font-size:13px; color:#64748b;">
@@ -1352,7 +1385,7 @@ export function mount(stageElement, context = {}) {
     return `
       <section class="edu3-banner edu3-banner-campus">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-          <span class="edu3-badge edu3-badge-inst"><span class="edu3-dot edu3-dot-inst"></span> Campus Institucional · ${escapeText(roleLabel(activeMem.role))}</span>
+          <span class="edu3-badge edu3-badge-inst"><span class="edu3-dot edu3-dot-inst"></span> Ambiente Fechado do Campus · ${escapeText(roleLabel(activeMem.role))}</span>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             ${
               state.myMemberships.length > 1
@@ -1366,11 +1399,12 @@ export function mount(stageElement, context = {}) {
                   </select>`
                 : ''
             }
-            <button class="edu3-btn edu3-btn-outline" id="campus-add-another" style="padding:6px 11px; font-size:12px;">+ Outro código</button>
+            <button class="edu3-btn edu3-btn-outline" id="campus-add-another" style="padding:6px 11px; font-size:12px;">+ Trocar / Novo código</button>
+            <button class="edu3-btn edu3-btn-outline" data-portal-mode="open" style="padding:6px 11px; font-size:12px; color:#991b1b; border-color:#fecaca; background:#fff5f5;">Sair do Campus</button>
           </div>
         </div>
         <h1>${escapeText(instName)}</h1>
-        <p>Você está autenticado no ambiente institucional como <strong>${escapeText(roleLabel(activeMem.role))}</strong>. Para passear pelo Social público ou trilhas abertas, alterne para <strong>Universo Aberto</strong> na barra acima.</p>
+        <p>Você está dentro do campus exclusivo da <strong>${escapeText(instName)}</strong> como <strong>${escapeText(roleLabel(activeMem.role))}</strong> (padrão curricular: <strong>${escapeText(getCurriculumTerm(activeMem))}</strong>). Tudo o que você fizer aqui pertence exclusivamente a esta instituição.</p>
       </section>
 
       ${roleBody}
@@ -1379,22 +1413,9 @@ export function mount(stageElement, context = {}) {
 
   function render() {
     const openedTrack = getOpenedTrack();
-    const activeMem = getActiveMembership();
 
     stageElement.innerHTML = `
       <div class="edu3-wrap">
-        <div class="edu3-ctx-bar">
-          <div class="edu3-ctx-switch">
-            <button class="edu3-ctx-btn ${state.portalMode === 'open' ? 'active' : ''}" data-portal-mode="open">Universo Aberto</button>
-            <button class="edu3-ctx-btn ${state.portalMode === 'campus' ? 'active' : ''}" data-portal-mode="campus">
-              Minha Instituição${activeMem ? ` · ${escapeText(activeMem.institutions?.name || '')}` : ''}
-            </button>
-          </div>
-          <div style="font-size:12.5px; color:#64748b;">
-            ${state.portalMode === 'campus' ? 'Ambiente institucional isolado por papel' : 'Educação aberta da EloLume'}
-          </div>
-        </div>
-
         ${openedTrack ? renderTrackDetail(openedTrack) : state.portalMode === 'campus' ? renderCampusWorld() : renderOpenWorld()}
       </div>
     `;
@@ -1509,6 +1530,24 @@ export function mount(stageElement, context = {}) {
         render();
         return;
       }
+      if (e.target.closest('#inst-save-term') && supabase) {
+        const activeMem = getActiveMembership();
+        const sel = stageElement.querySelector('#inst-curriculum-term');
+        if (!activeMem || !sel) return;
+        const nextTerm = sel.value;
+        const { error } = await supabase
+          .from('institutions')
+          .update({ curriculum_term: nextTerm })
+          .eq('id', activeMem.institution_id);
+        if (error) {
+          showToast(error.message || 'Erro ao salvar padrão curricular.', 'error');
+        } else {
+          showToast(`Padrão da instituição atualizado para: ${nextTerm}`, 'success');
+          await loadCloudData();
+        }
+        return;
+      }
+
       if (e.target.closest('#campus-cancel-join')) {
         state.showJoinMoreForm = false;
         render();
