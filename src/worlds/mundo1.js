@@ -412,7 +412,7 @@ export async function mount(stageElement, { store, services } = {}) {
       title: '',
       subtitle: '',
       synopsis: '',
-      bookFormat: 'leitura_14x21',
+      bookFormat: '',
       copyrightDeclaration: 'original_author',
       allowDownload: false,
     },
@@ -2251,10 +2251,17 @@ export async function mount(stageElement, { store, services } = {}) {
             ${
               !isPdf
                 ? `<div>
-                     <label class="block text-xs font-medium text-slate-700 mb-1.5">Formato (Tamanho) do Livro *</label>
-                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                     <div class="flex items-center justify-between gap-2 mb-1.5">
+                       <label class="block text-xs font-medium text-slate-700">Formato (Tamanho) do Livro *</label>
+                       ${
+                         draft.bookFormat
+                           ? `<span class="text-[11px] font-semibold text-emerald-700">Formato escolhido ✓</span>`
+                           : `<span class="text-[11px] font-semibold text-rose-600">Obrigatório escolher 1 formato</span>`
+                       }
+                     </div>
+                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 ${!draft.bookFormat ? 'p-1.5 rounded-xl border border-dashed border-amber-300 bg-amber-50/30' : ''}">
                        ${BOOK_FORMATS.map((fmt) => {
-                         const activeFmt = (draft.bookFormat || 'leitura_14x21') === fmt.key;
+                         const activeFmt = draft.bookFormat === fmt.key;
                          return `
                            <button
                              type="button"
@@ -2262,7 +2269,7 @@ export async function mount(stageElement, { store, services } = {}) {
                              data-format="${escapeHtml(fmt.key)}"
                              class="text-left p-2.5 rounded-xl border transition ${
                                activeFmt
-                                 ? 'bg-amber-50 border-amber-500 ring-1 ring-amber-400'
+                                 ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/70'
                                  : 'bg-white border-slate-200 hover:border-amber-300'
                              }"
                            >
@@ -3257,23 +3264,69 @@ export async function mount(stageElement, { store, services } = {}) {
                 </div>
               </div>
 
-              <div class="flex flex-wrap items-center gap-3 pt-1">
-                ${isPdf ? '' : primaryCta}
-                ${
-                  isPublished
-                    ? `<button data-action="share-progress-social" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-xs sm:text-sm font-medium transition">
-                         <span>Compartilhar no Social</span>
-                       </button>`
-                    : `<div class="inline-flex flex-wrap items-center gap-2">
-                         <button type="button" disabled class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-400 text-xs sm:text-sm font-medium cursor-not-allowed">
-                           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-                             <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-                           </svg>
+              ${
+                !isPdf
+                  ? (() => {
+                      const activeFmt = getBookFormatMeta(book.book_format);
+                      return `
+                        <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-slate-50 border border-slate-200/90 px-3.5 py-2.5">
+                          <div class="flex flex-wrap items-center gap-2 min-w-0">
+                            <label for="studio-quick-book-format" class="text-xs font-semibold text-slate-700 whitespace-nowrap">Formato do livro:</label>
+                            <select
+                              id="studio-quick-book-format"
+                              class="bg-white border border-slate-200 hover:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-amber-500 transition"
+                            >
+                              ${BOOK_FORMATS.map(
+                                (fmt) =>
+                                  `<option value="${escapeHtml(fmt.key)}" ${activeFmt.key === fmt.key ? 'selected' : ''}>${escapeHtml(fmt.label)} — ${escapeHtml(fmt.size)} (${escapeHtml(fmt.linesRange)})</option>`
+                              ).join('')}
+                            </select>
+                          </div>
+                          <span class="text-[11px] text-slate-500">Régua do editor: <strong class="text-amber-800">máx. ${activeFmt.targetLines} linhas/pág</strong></span>
+                        </div>
+                      `;
+                    })()
+                  : ''
+              }
+
+              <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div class="flex flex-wrap items-center gap-2.5">
+                  ${isPdf ? '' : primaryCta}
+                  ${
+                    isPublished
+                      ? `<button data-action="share-progress-social" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-xs sm:text-sm font-medium transition">
                            <span>Compartilhar no Social</span>
-                         </button>
-                         <span class="text-xs text-slate-400">(Disponível após publicar)</span>
-                       </div>`
-                }
+                         </button>`
+                      : `<div class="inline-flex flex-wrap items-center gap-2">
+                           <button type="button" disabled class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-400 text-xs sm:text-sm font-medium cursor-not-allowed">
+                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                               <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                             </svg>
+                             <span>Compartilhar no Social</span>
+                           </button>
+                           <span class="text-xs text-slate-400">(Disponível após publicar)</span>
+                         </div>`
+                  }
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-action="show-edit-book"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 text-xs font-semibold transition shadow-sm"
+                  >
+                    <span>✎</span>
+                    <span>Editar dados</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-action="delete-book"
+                    data-book-id="${book.id}"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-600 hover:text-rose-700 text-xs font-semibold transition shadow-sm"
+                  >
+                    <span>Excluir obra</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -5086,6 +5139,7 @@ export async function mount(stageElement, { store, services } = {}) {
           title: '',
           subtitle: '',
           synopsis: '',
+          bookFormat: '',
           copyrightDeclaration: 'original_author',
           allowDownload: false,
         };
@@ -5125,7 +5179,7 @@ export async function mount(stageElement, { store, services } = {}) {
       }
 
       if (action === 'select-create-format') {
-        state.createDraft.bookFormat = btn.dataset.format || 'leitura_14x21';
+        state.createDraft.bookFormat = btn.dataset.format || '';
         render();
         return;
       }
@@ -5758,6 +5812,26 @@ export async function mount(stageElement, { store, services } = {}) {
         state.createDraft[draftField] = e.target.type === 'checkbox' ? Boolean(e.target.checked) : e.target.value;
         return;
       }
+      if (e.target.id === 'studio-quick-book-format' && state.activeBook) {
+        const nextFormat = e.target.value;
+        const fmtMeta = getBookFormatMeta(nextFormat);
+        try {
+          const { error: fmtErr } = await supabase
+            .from('books')
+            .update({ book_format: fmtMeta.key })
+            .eq('id', state.activeBook.id);
+          if (fmtErr) throw fmtErr;
+          state.activeBook = { ...state.activeBook, book_format: fmtMeta.key };
+          state.myBooks = state.myBooks.map((b) =>
+            b.id === state.activeBook.id ? { ...b, book_format: fmtMeta.key } : b
+          );
+          showToast(`Formato alterado para ${fmtMeta.label} (máx. ${fmtMeta.targetLines} linhas/pág)!`, 'success');
+          render();
+        } catch (err) {
+          showToast(err.message || 'Erro ao alterar o formato do livro.', 'error');
+        }
+        return;
+      }
       if (e.target.id === 'bib-category') {
         state.filterCategory = e.target.value;
         await loadBiblioteca();
@@ -5972,6 +6046,10 @@ export async function mount(stageElement, { store, services } = {}) {
           showToast('Selecione um arquivo PDF válido.', 'error');
           return;
         }
+        if (!isPdf && !state.createDraft?.bookFormat) {
+          showToast('Escolha o formato (tamanho) do livro antes de continuar.', 'error');
+          return;
+        }
 
         const p = state.profile || {};
         const authorName =
@@ -6022,7 +6100,7 @@ export async function mount(stageElement, { store, services } = {}) {
             title: '',
             subtitle: '',
             synopsis: '',
-            bookFormat: 'leitura_14x21',
+            bookFormat: '',
             copyrightDeclaration: 'original_author',
             allowDownload: false,
           };
