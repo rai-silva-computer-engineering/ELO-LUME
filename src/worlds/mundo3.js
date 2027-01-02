@@ -11,8 +11,6 @@ import {
   EDITORIAL_SNIPPETS,
 } from '../services/editorialRenderer.js';
 
-const STORAGE_VIDEOS_KEY = 'elolume_videos_v1';
-
 const EDU_RICH_TOOLBAR = [
   { key: 'formula_block', label: 'Σ Fórmula' },
   { key: 'formula_inline', label: 'x Inline' },
@@ -24,34 +22,54 @@ const EDU_RICH_TOOLBAR = [
   { key: 'bold', label: 'B' },
 ];
 
-function loadMundoVideosCatalog() {
+async function loadMundoVideosCatalog() {
+  if (!supabase) return [];
   try {
-    const raw = localStorage.getItem(STORAGE_VIDEOS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    const { data, error } = await supabase
+      .from('elolume_videos')
+      .select('id, title, video_url, topic, author_name, institution_id, visibility')
+      .order('created_at', { ascending: false })
+      .limit(80);
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row) => ({
+      id: row.id,
+      title: row.title || 'Vídeo EloLume',
+      url: row.video_url || '',
+      topic: row.topic || 'Educação',
+      authorName: row.author_name || 'Membro EloLume',
+      institutionId: row.institution_id || null,
+      visibility: row.visibility || 'public',
+    }));
   } catch {
     return [];
   }
 }
 
-function registerVideoInMundoVideos({ title, url, area, authorName }) {
-  if (!url || !title) return;
+async function registerVideoInMundoVideos({ title, url, area, authorName, userId, institutionId }) {
+  if (!supabase || !userId || !url || !title) return false;
   try {
-    const list = loadMundoVideosCatalog();
-    if (list.some((v) => v.url === url)) return;
-    list.unshift({
-      id: 'vid-edu-' + Date.now(),
+    const cleanUrl = url.trim();
+    const { data: existing } = await supabase
+      .from('elolume_videos')
+      .select('id')
+      .eq('video_url', cleanUrl)
+      .limit(1);
+    if (Array.isArray(existing) && existing.length > 0) return true;
+
+    const { error } = await supabase.from('elolume_videos').insert({
       title: title.trim(),
-      channel: authorName || 'Educador EloLume',
+      description: 'Aula publicada no Mundo Educação da EloLume.',
       topic: area || 'Educação',
       duration: 'Aula',
-      url: url.trim(),
-      watched: false,
-      notes: 'Aula publicada no Mundo Educação da EloLume.',
+      video_url: cleanUrl,
+      author_id: userId,
+      author_name: authorName || 'Educador EloLume',
+      institution_id: institutionId || null,
+      visibility: institutionId ? 'institution_only' : 'public',
     });
-    localStorage.setItem(STORAGE_VIDEOS_KEY, JSON.stringify(list));
+    return !error;
   } catch {
-    // ignore storage limits
+    return false;
   }
 }
 
@@ -457,7 +475,7 @@ export function mount(stageElement, context = {}) {
     stLPreview: false,
     stLUploadingImg: false,
     stLSyncToVideos: false,
-    mundoVideos: loadMundoVideosCatalog(),
+    mundoVideos: [],
     stSaving: false,
 
     // Convite Institucional (entrar / gerar)
@@ -537,7 +555,7 @@ export function mount(stageElement, context = {}) {
     state.loadingCloud = true;
 
     try {
-      const [tracksRes, booksRes, roomsRes] = await Promise.all([
+      const [tracksRes, booksRes, roomsRes, cloudVideos] = await Promise.all([
         supabase
           .from('edu_tracks')
           .select(
@@ -551,6 +569,7 @@ export function mount(stageElement, context = {}) {
           .select('id, creator_id, creator_name, title, topic, focus_minutes, created_at')
           .order('created_at', { ascending: false })
           .limit(12),
+        loadMundoVideosCatalog(),
       ]);
 
       if (!tracksRes.error && Array.isArray(tracksRes.data)) {
@@ -599,6 +618,9 @@ export function mount(stageElement, context = {}) {
       }
       if (!roomsRes.error && Array.isArray(roomsRes.data)) {
         state.rooms = roomsRes.data;
+      }
+      if (Array.isArray(cloudVideos)) {
+        state.mundoVideos = cloudVideos;
       }
 
       if (user) {
@@ -1755,9 +1777,12 @@ export function mount(stageElement, context = {}) {
           return;
         }
         const selectedBook = state.availableBooks.find((b) => b.id === state.stLBookId);
+        const lessonTitle = state.stLTitle.trim();
+        const lessonVideoUrl = state.stLVideo.trim();
+        const shouldSyncVideo = Boolean(state.stLSyncToVideos && lessonVideoUrl);
         state.stDraftLessons.push({
-          title: state.stLTitle.trim(),
-          videoUrl: state.stLVideo.trim(),
+          title: lessonTitle,
+          videoUrl: lessonVideoUrl,
           body: state.stLBody.trim(),
           feynmanPrompt: state.stLFeynman.trim() || 'Explique com suas próprias palavras a ideia central desta aula.',
           linkedBookId: state.stLBookId || null,
@@ -1771,16 +1796,20 @@ export function mount(stageElement, context = {}) {
         state.stLFeynman = '';
         state.stLBookId = '';
         state.stLPageNum = '';
-        if (state.stLSyncToVideos && state.stLVideo.trim()) {
-          registerVideoInMundoVideos({
-            title: state.stLTitle.trim(),
-            url: state.stLVideo.trim(),
+        state.stLBookNote = '';
+        if (shouldSyncVideo) {
+          const currentUser = getUser();
+          const targetInstId = state.door === 'instituicao' ? state.activeInstitutionId || null : null;
+          await registerVideoInMundoVideos({
+            title: lessonTitle,
+            url: lessonVideoUrl,
             area: state.stArea,
             authorName: getProfile()?.full_name || 'Educador EloLume',
+            userId: currentUser?.id || null,
+            institutionId: targetInstId,
           });
-          state.mundoVideos = loadMundoVideosCatalog();
+          state.mundoVideos = await loadMundoVideosCatalog();
         }
-        state.stLBookNote = '';
         state.stLPreview = false;
         state.stLSyncToVideos = false;
         showToast('Aula adicionada!', 'success');
