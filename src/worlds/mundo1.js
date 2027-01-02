@@ -1,4 +1,5 @@
 import * as dbModule from '../services/db.js';
+import { supabase } from '../services/supabase.js';
 import { VISUAL_ASSETS } from '../assets/visualAssets.js';
 import { navigate } from '../core/router.js';
 import { openAuthModal } from '../components/authModal.js';
@@ -302,6 +303,18 @@ export async function mount(stageElement, { store, services } = {}) {
     expandedChapterId: null,
     coverLightboxBook: null,
     activeAuthorsCount: null,
+    libraryScope: 'public', // 'public' | 'institution'
+    memberships: [],
+    activeInstitutionId: null,
+    instLibraryItems: [],
+    instShelfFilter: 'Todas',
+    instLoading: false,
+    showInstCuratorModal: false,
+    instCuratorBusy: false,
+    instCuratorSearch: '',
+    instCuratorShelf: 'Acervo Geral',
+    instCuratorNote: '',
+    instCuratorSelectedBookId: '',
   };
 
   function showToast(message, type = 'info') {
@@ -826,6 +839,192 @@ export async function mount(stageElement, { store, services } = {}) {
     }
   }
 
+  function getActiveMembership() {
+    if (!state.memberships.length) return null;
+    return (
+      state.memberships.find((m) => m.institution_id === state.activeInstitutionId) ||
+      state.memberships[0]
+    );
+  }
+
+  function canCurateActiveInstitution() {
+    const m = getActiveMembership();
+    return Boolean(m && ['institution_admin', 'institution_curator'].includes(m.role));
+  }
+
+  function formatInstRoleLabel(role) {
+    const map = {
+      institution_admin: 'Coordenação',
+      institution_curator: 'Curadoria',
+      teacher: 'Professor',
+      student: 'Aluno',
+    };
+    return map[role] || 'Membro';
+  }
+
+  async function loadUserInstitutions() {
+    if (!state.user?.id) {
+      state.memberships = [];
+      state.activeInstitutionId = null;
+      state.instLibraryItems = [];
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from('institution_members')
+        .select('institution_id, role, status, institution:institutions(id, name, slug, type)')
+        .eq('user_id', state.user.id)
+        .eq('status', 'active');
+      if (error) throw error;
+      const valid = (data || []).filter((m) => m.institution && m.institution.id);
+      state.memberships = valid;
+      if (valid.length) {
+        const stillValid = valid.some((m) => m.institution_id === state.activeInstitutionId);
+        if (!stillValid) state.activeInstitutionId = valid[0].institution_id;
+        if (state.libraryScope === 'institution') {
+          await loadInstitutionLibrary();
+        }
+      } else {
+        state.activeInstitutionId = null;
+        state.instLibraryItems = [];
+      }
+      render();
+    } catch (err) {
+      console.warn('[Editorial] Falha ao carregar vínculos institucionais:', err?.message || err);
+    }
+  }
+
+  async function loadInstitutionLibrary() {
+    const membership = getActiveMembership();
+    if (!membership?.institution_id) {
+      state.instLibraryItems = [];
+      render();
+      return;
+    }
+    state.instLoading = true;
+    render();
+    try {
+      const instId = membership.institution_id;
+      const [shelfRes, directRes] = await Promise.all([
+        supabase
+          .from('institution_library_books')
+          .select('id, institution_id, book_id, shelf_label, curator_note, created_at, book:books(*)')
+          .eq('institution_id', instId)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('books')
+          .select('*')
+          .eq('institution_id', instId)
+          .eq('status', 'published')
+          .order('created_at', { ascending: false }),
+      ]);
+
+      if (shelfRes.error) throw shelfRes.error;
+
+      const byBookId = new Map();
+      for (const row of shelfRes.data || []) {
+        if (!row.book || !row.book.id) continue;
+        byBookId.set(row.book.id, {
+          shelfEntryId: row.id,
+          shelf_label: row.shelf_label || 'Acervo Geral',
+          curator_note: row.curator_note || '',
+          created_at: row.created_at,
+          book: row.book,
+        });
+      }
+      for (const b of directRes.data || []) {
+        if (!b?.id || byBookId.has(b.id)) continue;
+        byBookId.set(b.id, {
+          shelfEntryId: null,
+          shelf_label: 'Produção Institucional',
+          curator_note: '',
+          created_at: b.created_at,
+          book: b,
+        });
+      }
+
+      const items = Array.from(byBookId.values());
+      const authorIds = [...new Set(items.map((it) => it.book?.author_id).filter(Boolean))];
+      if (authorIds.length) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', authorIds);
+        const nameMap = new Map((profiles || []).map((p) => [p.id, p.full_name]));
+        for (const it of items) {
+          if (it.book?.author_id && nameMap.has(it.book.author_id) && !it.book.author) {
+            it.book.author = { full_name: nameMap.get(it.book.author_id) };
+          }
+        }
+      }
+
+      state.instLibraryItems = items;
+    } catch (err) {
+      showToast(err?.message || 'Erro ao carregar a biblioteca da instituição.', 'error');
+    } finally {
+      state.instLoading = false;
+      render();
+    }
+  }
+
+  async function addBookToInstitutionLibrary() {
+    const membership = getActiveMembership();
+    if (!membership || !canCurateActiveInstitution()) {
+      showToast('Apenas a Curadoria ou Coordenação pode gerenciar o acervo institucional.', 'error');
+      return;
+    }
+    const bookId = state.instCuratorSelectedBookId;
+    if (!bookId) {
+      showToast('Selecione um livro para adicionar ao acervo.', 'info');
+      return;
+    }
+    const shelfLabel = (state.instCuratorShelf || '').trim() || 'Acervo Geral';
+    const curatorNote = (state.instCuratorNote || '').trim() || null;
+
+    state.instCuratorBusy = true;
+    render();
+    try {
+      const { error } = await supabase
+        .from('institution_library_books')
+        .upsert(
+          {
+            institution_id: membership.institution_id,
+            book_id: bookId,
+            shelf_label: shelfLabel,
+            curator_note: curatorNote,
+            added_by: state.user?.id || null,
+          },
+          { onConflict: 'institution_id,book_id' }
+        );
+      if (error) throw error;
+      state.showInstCuratorModal = false;
+      state.instCuratorSelectedBookId = '';
+      state.instCuratorNote = '';
+      showToast('Obra adicionada à Biblioteca da Instituição!', 'success');
+      await loadInstitutionLibrary();
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível adicionar a obra ao acervo.', 'error');
+    } finally {
+      state.instCuratorBusy = false;
+      render();
+    }
+  }
+
+  async function removeBookFromInstitutionLibrary(shelfEntryId) {
+    if (!shelfEntryId || !canCurateActiveInstitution()) return;
+    try {
+      const { error } = await supabase
+        .from('institution_library_books')
+        .delete()
+        .eq('id', shelfEntryId);
+      if (error) throw error;
+      showToast('Obra removida da prateleira institucional.', 'info');
+      await loadInstitutionLibrary();
+    } catch (err) {
+      showToast(err?.message || 'Erro ao remover obra do acervo.', 'error');
+    }
+  }
+
   async function loadMyBooks(autoOpenFirst = true) {
     if (!state.user) {
       state.myBooks = [];
@@ -1183,8 +1382,227 @@ export async function mount(stageElement, { store, services } = {}) {
       { value: 'Literatura / Ficção', label: 'Literatura / Ficção' },
     ];
 
+    const activeMembership = getActiveMembership();
+    const activeInstName = activeMembership?.institution?.name || '';
+    const isInstScope = state.libraryScope === 'institution';
+
+    const scopeBarHtml = `
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-1 border-b border-slate-200/80">
+        <div class="inline-flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
+          <button
+            type="button"
+            data-action="set-library-scope"
+            data-scope="public"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+              !isInstScope
+                ? 'bg-white text-slate-900 shadow-sm border border-slate-200/70'
+                : 'text-slate-600 hover:text-slate-900'
+            }"
+          >
+            Biblioteca Viva
+          </button>
+          <button
+            type="button"
+            data-action="set-library-scope"
+            data-scope="institution"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+              isInstScope
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-indigo-700'
+            }"
+          >
+            <span class="w-2 h-2 rounded-full ${isInstScope ? 'bg-emerald-300' : activeMembership ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
+            <span>Biblioteca da Minha Instituição</span>
+            ${activeInstName ? `<span class="hidden sm:inline opacity-80 font-normal">· ${escapeHtml(activeInstName)}</span>` : ''}
+          </button>
+        </div>
+        ${
+          isInstScope && activeMembership && state.memberships.length > 1
+            ? `<select data-action="change-active-institution" class="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium">
+                 ${state.memberships
+                   .map(
+                     (m) =>
+                       `<option value="${escapeHtml(m.institution_id)}" ${m.institution_id === activeMembership.institution_id ? 'selected' : ''}>${escapeHtml(m.institution?.name || 'Instituição')}</option>`
+                   )
+                   .join('')}
+               </select>`
+            : ''
+        }
+      </div>
+    `;
+
+    if (isInstScope) {
+      if (!state.user || !activeMembership) {
+        return `
+          <div class="space-y-5">
+            ${scopeBarHtml}
+            <div class="rounded-2xl bg-white border border-slate-200 p-8 text-center max-w-xl mx-auto space-y-3 shadow-sm">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center mx-auto">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 21v-8.25M15.75 21v-8.25M8.25 21v-8.25M3 9l9-6 9 6m-1.5 12V10.332A48.36 48.36 0 0012 9.75c-2.551 0-5.056.2-7.5.582V21M3 21h18" />
+                </svg>
+              </div>
+              <h2 class="text-base font-bold text-slate-900">Conecte-se à sua escola ou universidade</h2>
+              <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                O acervo institucional da EloLume usa o mesmo acesso único do <strong>Mundo Educação</strong>.
+                Entre com o código da sua instituição lá e todas as obras adotadas e exclusivas aparecerão automaticamente aqui.
+              </p>
+              <div class="pt-1 flex flex-wrap items-center justify-center gap-2">
+                ${
+                  !state.user
+                    ? `<button type="button" data-action="open-auth-for-inst" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition shadow-sm">Entrar na minha conta</button>`
+                    : `<button type="button" data-action="go-to-edu-inst" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-sm">Acessar Minha Instituição no Mundo Educação →</button>`
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const canCurate = canCurateActiveInstitution();
+      const shelfLabels = ['Todas', ...new Set(state.instLibraryItems.map((it) => it.shelf_label || 'Acervo Geral'))];
+      const filteredInstItems = state.instLibraryItems.filter((it) => {
+        const shelfOk = state.instShelfFilter === 'Todas' || (it.shelf_label || 'Acervo Geral') === state.instShelfFilter;
+        const b = it.book || {};
+        const searchOk =
+          !term ||
+          String(b.title || '').toLowerCase().includes(term) ||
+          String(b.subtitle || '').toLowerCase().includes(term) ||
+          String(b.category || '').toLowerCase().includes(term) ||
+          String(it.shelf_label || '').toLowerCase().includes(term) ||
+          String(it.curator_note || '').toLowerCase().includes(term);
+        return shelfOk && searchOk;
+      });
+
+      const instCards = filteredInstItems
+        .map((it) => {
+          const book = it.book;
+          const authorName = getAuthorDisplayName(book);
+          const readsLabel = formatReadsCount(book.reads_count);
+          return `
+            <article class="rounded-2xl bg-white border border-indigo-100 p-3.5 flex flex-col gap-2.5 shadow-sm hover:border-indigo-300 hover:shadow-md transition group">
+              <div class="relative w-full max-w-[172px] mx-auto group/cover">
+                <div data-action="read-published" data-book-id="${book.id}" class="cursor-pointer">
+                  ${renderBookCoverHtml(book, authorName, true)}
+                </div>
+                <button
+                  type="button"
+                  data-action="open-cover-lightbox"
+                  data-book-id="${book.id}"
+                  data-book-source="institution"
+                  title="Ampliar capa em tela cheia"
+                  aria-label="Ampliar capa em tela cheia"
+                  class="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-slate-900/75 hover:bg-slate-900 text-white backdrop-blur-sm flex items-center justify-center opacity-0 group-hover/cover:opacity-100 focus:opacity-100 transition shadow-md"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                  </svg>
+                </button>
+              </div>
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-1">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 truncate max-w-full">${escapeHtml(it.shelf_label || 'Acervo Geral')}</span>
+                  ${book.library_visibility === 'institution_only' ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Exclusivo</span>` : ''}
+                </div>
+                <h3 class="text-sm font-bold text-slate-900 leading-snug line-clamp-2 group-hover:text-indigo-800 transition">
+                  <button type="button" data-action="read-published" data-book-id="${book.id}" class="text-left hover:underline">${escapeHtml(book.title)}</button>
+                </h3>
+                <p class="text-xs text-slate-500 truncate">${escapeHtml(authorName)}</p>
+                ${
+                  it.curator_note
+                    ? `<p class="text-[11px] text-indigo-900/80 bg-indigo-50/70 border border-indigo-100 rounded-lg px-2 py-1 line-clamp-2">${escapeHtml(it.curator_note)}</p>`
+                    : ''
+                }
+              </div>
+              <div class="mt-auto pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <span class="text-[11px] text-slate-500 font-medium">${readsLabel}</span>
+                <div class="flex items-center gap-1.5">
+                  ${
+                    canCurate && it.shelfEntryId
+                      ? `<button type="button" data-action="remove-inst-book" data-entry-id="${escapeHtml(it.shelfEntryId)}" title="Remover da prateleira" class="px-2 py-1 rounded-lg text-[11px] font-medium text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition">Remover</button>`
+                      : ''
+                  }
+                  <button type="button" data-action="read-published" data-book-id="${book.id}" class="px-3 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-semibold transition">
+                    ${book.source_type === 'pdf' ? 'Abrir PDF' : 'Ler obra'}
+                  </button>
+                </div>
+              </div>
+            </article>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="space-y-5">
+          ${scopeBarHtml}
+
+          <div class="rounded-2xl bg-gradient-to-r from-indigo-50 via-white to-amber-50/60 border border-indigo-200/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  ${escapeHtml(activeInstName)}
+                </span>
+                <span class="text-[11px] font-semibold text-slate-500">${escapeHtml(formatInstRoleLabel(activeMembership.role))}</span>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-600">
+                Acervo integrado de todas as unidades da instituição — leitura direta sem login extra.
+              </p>
+            </div>
+            ${
+              canCurate
+                ? `<button type="button" data-action="open-inst-curator-modal" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-sm shrink-0">
+                     + Adicionar livro ao acervo
+                   </button>`
+                : ''
+            }
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            ${shelfLabels
+              .map(
+                (shelf) => `
+                  <button type="button" data-action="filter-inst-shelf" data-shelf="${escapeHtml(shelf)}" class="px-3.5 py-1.5 rounded-full text-xs border transition ${
+                    state.instShelfFilter === shelf
+                      ? 'bg-indigo-600 text-white border-indigo-600 font-semibold shadow-sm'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-800'
+                  }">
+                    ${escapeHtml(shelf)}
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+
+          ${
+            state.instLoading
+              ? `<div class="text-center py-12 text-slate-500 text-sm">Carregando acervo institucional...</div>`
+              : filteredInstItems.length > 0
+              ? `<section class="space-y-3">
+                   <div class="flex items-center justify-between">
+                     <h2 class="text-sm font-bold text-slate-900">Prateleira Institucional</h2>
+                     <span class="text-xs text-slate-500">${filteredInstItems.length} obra(s)</span>
+                   </div>
+                   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">${instCards}</div>
+                 </section>`
+              : `<div class="text-center py-12 rounded-2xl bg-white border border-slate-200 space-y-2.5 shadow-sm">
+                   <p class="text-slate-800 font-medium text-sm">Nenhuma obra nesta prateleira ainda.</p>
+                   <p class="text-xs text-slate-500 max-w-md mx-auto">
+                     ${
+                       canCurate
+                         ? 'Use o botão "+ Adicionar livro ao acervo" para adotar obras da Biblioteca Viva ou organizar as prateleiras da sua instituição.'
+                         : 'A Curadoria da sua instituição ainda está montando esta prateleira.'
+                     }
+                   </p>
+                 </div>`
+          }
+        </div>
+      `;
+    }
+
     return `
       <div class="space-y-5">
+        ${scopeBarHtml}
         <div class="flex flex-wrap items-center gap-2">
           ${quickChips
             .map(
@@ -3732,6 +4150,130 @@ export async function mount(stageElement, { store, services } = {}) {
     `;
   }
 
+  function renderInstCuratorModal() {
+    if (!state.showInstCuratorModal) return '';
+    const membership = getActiveMembership();
+    if (!membership || !canCurateActiveInstitution()) return '';
+
+    const q = state.instCuratorSearch.trim().toLowerCase();
+    const alreadyIds = new Set(state.instLibraryItems.map((it) => it.book?.id).filter(Boolean));
+    const candidates = (state.publishedBooks || []).filter((b) => {
+      if (!q) return true;
+      return (
+        String(b.title || '').toLowerCase().includes(q) ||
+        String(b.category || '').toLowerCase().includes(q) ||
+        String(getAuthorDisplayName(b)).toLowerCase().includes(q)
+      );
+    });
+
+    const quickShelves = ['Acervo Geral', 'Leitura Obrigatória', 'Apoio às Aulas', 'Referência Técnica'];
+
+    return `
+      <div data-action="close-inst-curator-modal" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div data-action="noop-lightbox-inner" class="w-full max-w-xl rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Adicionar livro ao acervo</h3>
+              <p class="text-xs text-slate-500">${escapeHtml(membership.institution?.name || 'Minha Instituição')}</p>
+            </div>
+            <button type="button" data-action="close-inst-curator-modal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
+          </div>
+
+          <div class="p-5 overflow-y-auto space-y-4">
+            <div class="space-y-1.5">
+              <label class="block text-xs font-semibold text-slate-700">1. Escolha uma obra publicada na Biblioteca Viva</label>
+              <input
+                type="text"
+                data-inst-input="search"
+                value="${escapeHtml(state.instCuratorSearch)}"
+                placeholder="Filtrar por título, área ou autor..."
+                class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-indigo-400"
+              />
+              <div class="max-h-48 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                ${
+                  candidates.length
+                    ? candidates
+                        .map((b) => {
+                          const selected = state.instCuratorSelectedBookId === b.id;
+                          const inShelf = alreadyIds.has(b.id);
+                          return `
+                            <button
+                              type="button"
+                              data-action="select-inst-curator-book"
+                              data-book-id="${escapeHtml(b.id)}"
+                              class="w-full text-left px-3 py-2.5 flex items-center justify-between gap-2 transition ${
+                                selected ? 'bg-indigo-50 text-indigo-900' : 'hover:bg-slate-50 text-slate-800'
+                              }"
+                            >
+                              <div class="min-w-0">
+                                <div class="text-xs font-semibold truncate">${escapeHtml(b.title)}</div>
+                                <div class="text-[11px] text-slate-500 truncate">${escapeHtml(getAuthorDisplayName(b))} · ${escapeHtml(b.category || 'Editorial')}</div>
+                              </div>
+                              <div class="shrink-0 flex items-center gap-1.5">
+                                ${inShelf ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Já no acervo</span>` : ''}
+                                ${selected ? `<span class="text-xs font-bold text-indigo-600">✓</span>` : ''}
+                              </div>
+                            </button>
+                          `;
+                        })
+                        .join('')
+                    : `<div class="p-4 text-center text-xs text-slate-500">Nenhuma obra publicada encontrada.</div>`
+                }
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <label class="block text-xs font-semibold text-slate-700">2. Prateleira na instituição</label>
+              <div class="flex flex-wrap gap-1.5 mb-1.5">
+                ${quickShelves
+                  .map(
+                    (sh) => `
+                      <button type="button" data-action="pick-inst-shelf-preset" data-shelf="${escapeHtml(sh)}" class="px-2.5 py-1 rounded-full text-[11px] border transition ${
+                        state.instCuratorShelf === sh
+                          ? 'bg-indigo-600 text-white border-indigo-600 font-semibold'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
+                      }">${escapeHtml(sh)}</button>
+                    `
+                  )
+                  .join('')}
+              </div>
+              <input
+                type="text"
+                data-inst-input="shelf"
+                value="${escapeHtml(state.instCuratorShelf)}"
+                placeholder="Ex.: Acervo Geral, 1º Semestre, Engenharia..."
+                class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <label class="block text-xs font-semibold text-slate-700">3. Nota da Curadoria (opcional)</label>
+              <input
+                type="text"
+                data-inst-input="note"
+                value="${escapeHtml(state.instCuratorNote)}"
+                placeholder="Ex.: Leitura base para a UC de Arquitetura de Computadores"
+                class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+          </div>
+
+          <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+            <button type="button" data-action="close-inst-curator-modal" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200/70 transition">Cancelar</button>
+            <button
+              type="button"
+              data-action="submit-inst-curator-book"
+              ${state.instCuratorBusy || !state.instCuratorSelectedBookId ? 'disabled' : ''}
+              class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold transition shadow-sm"
+            >
+              ${state.instCuratorBusy ? 'Salvando...' : 'Salvar no acervo'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderCoverLightboxModal() {
     const item = state.coverLightboxBook;
     if (!item) return '';
@@ -3809,6 +4351,7 @@ export async function mount(stageElement, { store, services } = {}) {
       ${renderCreateBookForm()}
       ${renderTermsModal()}
       ${renderAuthorActivationModal()}
+      ${renderInstCuratorModal()}
       ${renderCoverLightboxModal()}
     `;
   }
@@ -3957,6 +4500,7 @@ export async function mount(stageElement, { store, services } = {}) {
         } else {
           targetBook =
             state.publishedBooks.find((b) => b.id === bookId) ||
+            state.instLibraryItems.find((it) => it.book?.id === bookId)?.book ||
             state.myBooks.find((b) => b.id === bookId) ||
             SHOWCASE_BOOKS.find((b) => b.id === bookId) ||
             state.activeBook ||
@@ -3985,6 +4529,78 @@ export async function mount(stageElement, { store, services } = {}) {
       if (action === 'filter-chip') {
         state.filterCategory = btn.dataset.category || 'Todas';
         await loadBiblioteca();
+        return;
+      }
+
+      if (action === 'set-library-scope') {
+        const nextScope = btn.dataset.scope === 'institution' ? 'institution' : 'public';
+        state.libraryScope = nextScope;
+        if (nextScope === 'institution') {
+          if (state.user && !state.memberships.length) {
+            await loadUserInstitutions();
+          } else if (state.memberships.length) {
+            await loadInstitutionLibrary();
+          } else {
+            render();
+          }
+        } else {
+          render();
+        }
+        return;
+      }
+
+      if (action === 'open-auth-for-inst') {
+        openAuthModal('login');
+        return;
+      }
+
+      if (action === 'go-to-edu-inst') {
+        navigate('/educacao');
+        return;
+      }
+
+      if (action === 'filter-inst-shelf') {
+        state.instShelfFilter = btn.dataset.shelf || 'Todas';
+        render();
+        return;
+      }
+
+      if (action === 'open-inst-curator-modal') {
+        if (!state.publishedBooks.length) {
+          await loadBiblioteca();
+        }
+        state.showInstCuratorModal = true;
+        state.instCuratorSearch = '';
+        state.instCuratorShelf = state.instCuratorShelf || 'Acervo Geral';
+        render();
+        return;
+      }
+
+      if (action === 'close-inst-curator-modal') {
+        state.showInstCuratorModal = false;
+        render();
+        return;
+      }
+
+      if (action === 'select-inst-curator-book') {
+        state.instCuratorSelectedBookId = btn.dataset.bookId || '';
+        render();
+        return;
+      }
+
+      if (action === 'pick-inst-shelf-preset') {
+        state.instCuratorShelf = btn.dataset.shelf || 'Acervo Geral';
+        render();
+        return;
+      }
+
+      if (action === 'submit-inst-curator-book') {
+        await addBookToInstitutionLibrary();
+        return;
+      }
+
+      if (action === 'remove-inst-book') {
+        await removeBookFromInstitutionLibrary(btn.dataset.entryId);
         return;
       }
 
@@ -4315,7 +4931,9 @@ export async function mount(stageElement, { store, services } = {}) {
       }
 
       if (action === 'read-published') {
-        const book = state.publishedBooks.find((b) => b.id === btn.dataset.bookId);
+        const book =
+          state.publishedBooks.find((b) => b.id === btn.dataset.bookId) ||
+          state.instLibraryItems.find((it) => it.book?.id === btn.dataset.bookId)?.book;
         if (book) await openReader(book, false);
         return;
       }
@@ -5354,6 +5972,9 @@ export async function mount(stageElement, { store, services } = {}) {
       const isStudioUrl = params.get('tab') === 'estudio';
       const userJustArrived = state.user?.id && state.user.id !== prevId;
       const authorJustArrived = !prevAuthor && state.isAuthorActivated && isStudioUrl && !state.activeBook;
+      if (userJustArrived) {
+        loadUserInstitutions();
+      }
       if (
         (userJustArrived && !state.showCreateForm) ||
         authorJustArrived
@@ -5365,8 +5986,48 @@ export async function mount(stageElement, { store, services } = {}) {
     });
   }
 
+  stageElement.addEventListener(
+    'input',
+    (e) => {
+      const inp = e.target.closest('[data-inst-input]');
+      if (!inp) return;
+      const field = inp.dataset.instInput;
+      if (field === 'search') {
+        state.instCuratorSearch = inp.value;
+        render();
+        const nextEl = stageElement.querySelector('[data-inst-input="search"]');
+        if (nextEl) {
+          nextEl.focus();
+          nextEl.setSelectionRange(nextEl.value.length, nextEl.value.length);
+        }
+      } else if (field === 'shelf') {
+        state.instCuratorShelf = inp.value;
+      } else if (field === 'note') {
+        state.instCuratorNote = inp.value;
+      }
+    },
+    { signal }
+  );
+
+  stageElement.addEventListener(
+    'change',
+    async (e) => {
+      const sel = e.target.closest('[data-action="change-active-institution"]');
+      if (!sel) return;
+      state.activeInstitutionId = sel.value || null;
+      state.instShelfFilter = 'Todas';
+      await loadInstitutionLibrary();
+    },
+    { signal }
+  );
+
   syncUserFromStore();
+  const initialParams = new URLSearchParams(window.location.search);
+  if (initialParams.get('scope') === 'institution') {
+    state.libraryScope = 'institution';
+  }
   await restoreFromUrl();
+  loadUserInstitutions();
 
   // Arrastar divisória central entre Editor e Pré-visualização
   stageElement.addEventListener(
@@ -5428,6 +6089,11 @@ export async function mount(stageElement, { store, services } = {}) {
     'keydown',
     (e) => {
       if (e.key !== 'Escape') return;
+      if (state.showInstCuratorModal) {
+        state.showInstCuratorModal = false;
+        render();
+        return;
+      }
       if (state.coverLightboxBook) {
         state.coverLightboxBook = null;
         render();
